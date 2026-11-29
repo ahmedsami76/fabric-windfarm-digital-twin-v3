@@ -264,6 +264,12 @@ Both pictures are of the preview, on its simulated values.
 
 ![The top bar says 5.9 percent below possible, 2.88 MW and 111 dollars an hour; the panel of WT-03, limited by a command, says possible 3.58 MW, delivered 1.25 MW, 2.32 MW below, 89 dollars an hour, 5 min averages](images/twin-possible-power.jpg)
 
+**The tour, when nobody is at the mouse.** **Tour**, at the right of the top bar, walks through the twin in nine stops and a little under two minutes: the site, its figures, the markers, the turbine with the most to tell, that turbine taken apart, one of its components with its part number and its spare parts, the alarms and commands, the chat. Each stop has a caption with the figures of the moment. The arrow keys and a presenter's clicker step through it, the space bar holds it, **Repeat** starts it again after the last stop, and Esc ends it. Touch the scene or a panel and it waits. It asks the data agent nothing and sends nothing. [../app/README.md](../app/README.md#the-guided-tour) has the stops and the keys.
+
+![The fourth stop of the tour: the camera at one turbine, its panel outlined, and the caption at the foot of the page saying why the tour stops here](images/twin-tour.jpg)
+
+**From far away.** In the view of the whole site every turbine is a marker in the colour of its state, and one that is not running freely says why in a word: `limited`, `derated`, `fault`. A ring around a marker is the gearbox, amber for the early warning and red for an alarm. Come closer than about 2.4 km and the marker is the small label again, with the power on it.
+
 **The small fault of Phase 3, now with a picture.**
 
 **[Workstation]** The fault shows best at a wind of 7 to 9 m/s. The site figures at the top of the twin show the wind. Outside that range, set it first with the first line; the second line starts the fault.
@@ -280,7 +286,7 @@ bash infra/vm.sh ssh bash ./edge/scripts/inject-anomaly.sh WT-03 gearbox_degrada
 |---|---|
 | 1 to 5 | The nacelle of WT-03 turns amber and an amber halo appears on the ground: vibration has passed 4.0 mm/s. The ring inside the halo stays green, because the turbine runs. In the list WT-03 gets an amber mark. No alarm: the controller's limit is 5.5 |
 | any time | Select WT-03: the vibration tile is amber, and the trend of the last hour shows the climb towards the dashed line |
-| any time | **Exploded view**: of the eleven components the gearbox alone is amber, and its label shows the vibration and the oil temperature. No alarm is listed, because the controller has raised none |
+| any time | **Exploded view**: of the eleven components the gearbox alone is amber, and its label shows the vibration and the oil temperature, with the part number and the serial number of that gearbox under them. No alarm is listed, because the controller has raised none. In the panel, select the gearbox's line of numbers: the stores list seven spare parts for it and are out of one, the complete exchange unit, which takes 140 days |
 | 5 to 12 | The Teams message of the operations agent arrives. The twin showed the same thing first, because it looks every 5 seconds and the agent every 5 minutes |
 | 30 | The fault ramps out; the nacelle turns white again and the halo goes |
 
@@ -359,6 +365,7 @@ The page asks the Eventhouse functions first. When they do not answer, because n
 | What | How | Result |
 |---|---|---|
 | The twin: scene, panels, simulation, fault story | Headless Chrome on the preview, six pictures looked at; no error in the console | Works. Rendered in software, so slowly |
+| The guided tour, the markers and the part numbers (version 3.0.5) | The same browser, by `app/screenshots.mjs`, which reads the page as well as taking its pictures: twelve markers from the whole site, filled with the colour of the state, one size, no word while all run, and `derated` or `fault` with the gearbox ring on the turbine with the fault; eleven labels and eleven lines with part and serial number, the gearbox's spare parts with the one that is not on hand; the tour from its first stop, going on by itself, by arrow key and by Page Down, the turbine selected, opened, one component marked and its line held open, the tour waiting after a drag for longer than a stop lasts, going back, ending on Esc with the chat as it was and no question sent | Works in the preview. **Not deployed**: on a tenant the same page runs on live values, and `?tour` in the address has not been tried through the sign-in |
 | The exploded view | The same browser. Looked at: opened on a healthy turbine, on the yawed one and at the height of a fault; one frame of the opening; a row of the list pointed at; the chat hidden; a window of 1920 by 1080; the turbine after closing. Read from the page by a script: pointing at a part marks its row, Esc closes the view | Works. The movement itself was not seen: a software renderer shows single frames |
 | The page inside Microsoft's template | Template files of `@microsoft/rayfin-cli@2.0.1`, functions pack applied with the template's own script, overlay copied, `npm run typecheck`, `vite build`, the template's lint rules | All pass. The built page is 1.06 MB of script |
 | The functions against the released packages | Compiled against `@microsoft/fabric-user-data-functions@2.0.1`; the template's validator: 7 authored, 7 generated; the CLI's own analysis of the project gives `Fabric` for four functions and `Fabric`, `Sql` for the three of the Lakehouse; the functions bundle with the CLI's settings, the SQL driver included (1.8 MB), and a bundle with the driver alone starts and reaches the point of connecting | Pass |

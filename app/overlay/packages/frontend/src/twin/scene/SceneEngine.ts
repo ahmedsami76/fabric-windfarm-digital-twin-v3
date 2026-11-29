@@ -15,15 +15,19 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 import { type ComponentStatus, PARTS, type PartKey, componentStatus, faultCount, gearboxCondition } from '../data/components';
 import type { LiveState, TurbineLive, TurbineState } from '../data/contract';
-import { SITE } from '../data/site';
+import { isMarker, labelScale, markerCondition, markerWord } from '../data/markers';
+import { SITE, partNumber } from '../data/site';
 import { type Exploded, buildExploded } from './exploded';
 import { VERTICAL_SCALE, buildGroundRing, buildRibbon, buildTerrain, heightAt, onGround, valueNoise } from './terrain';
 import { BLADE_LENGTH, HUB_HEIGHT, LEVEL_COLOR, STATE_COLOR, TURBINE_SCALE, type TurbineView, buildTurbine, downwind, haloColor, haloOpacity, yawFor } from './turbine';
+import { OVERVIEW, SELECT_DISTANCE_M } from './views';
 
 export interface SceneCallbacks {
   onSelect: (turbineId: string | null) => void;
   /** The pointer came over a component of the opened turbine (in the scene or on its label), or left it. */
   onPart?: (part: PartKey | null) => void;
+  /** Somebody took the camera: a drag or a turn of the wheel on the scene. The guided tour waits when it hears this. */
+  onTouch?: () => void;
 }
 
 /** The turbine that is open, or on its way there or back. */
@@ -167,7 +171,10 @@ export class SceneEngine {
     this.controls.maxDistance = 9500;
     this.controls.maxPolarAngle = Math.PI / 2 - 0.06;
     this.controls.zoomSpeed = 0.9;
-    this.controls.addEventListener('start', () => (this.flight = undefined));
+    this.controls.addEventListener('start', () => {
+      this.flight = undefined;
+      this.callbacks.onTouch?.();
+    });
 
     this.scene.fog = new THREE.Fog(HORIZON, 5200, 21000);
     this.sky = this.buildSky();
@@ -221,9 +228,12 @@ export class SceneEngine {
       if (node) {
         const alarms = faultCount(state.alarms.filter((a) => a.turbineId === id));
         node.dataset.state = target.state;
+        node.dataset.gearbox = markerCondition(target.level);
         node.classList.toggle('has-alarm', alarms > 0);
         const value = node.querySelector('span');
         if (value) value.textContent = t ? (producing ? `${(t.activePower / 1000).toFixed(1)} MW` : t.state.replace(/_/g, ' ').toLowerCase()) : 'no data';
+        const word = node.querySelector('em');
+        if (word) word.textContent = markerWord(t ? target.state : undefined);
         this.labelSizes.delete(id); // the text may have a new width
       }
     }
@@ -293,7 +303,10 @@ export class SceneEngine {
       node.tabIndex = -1;
       node.dataset.part = part.key;
       node.dataset.level = '0';
-      node.append(document.createElement('b'), document.createElement('span'));
+      const number = document.createElement('small');
+      number.textContent = partNumber(turbineId, part.key);
+      number.style.display = number.textContent ? '' : 'none';
+      node.append(document.createElement('b'), document.createElement('span'), number);
       node.addEventListener('pointerenter', () => this.setHot(part.key));
       node.addEventListener('pointerleave', () => this.setHot(null));
       this.labels.appendChild(node);
@@ -337,6 +350,24 @@ export class SceneEngine {
     this.fly(pose.position, pose.target);
   }
 
+  /**
+   * Fly to where the present view is looked at from: beside the open turbine, in front of the selected one, or
+   * over the whole site. Selecting a turbine that is selected already moves nothing, so the guided tour calls
+   * this to bring the camera back to its stop after somebody has moved it.
+   */
+  flyToView(): void {
+    const opened = this.opened && this.opened.goal === 1 ? this.opened : undefined;
+    const view = this.selected ? this.turbines.get(this.selected) : undefined;
+    this.readPanels();
+    const pose = opened ? this.openedPose(opened) : view ? this.selectPose(view) : this.overviewPose();
+    this.fly(pose.position, pose.target, opened ? 1.9 : 1.5);
+  }
+
+  /** Which labels are markers now, for the tests and the console. */
+  get markers(): string[] {
+    return [...this.labelNodes].filter(([, node]) => node.dataset.far === 'true').map(([id]) => id);
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
@@ -368,7 +399,7 @@ export class SceneEngine {
     const away = this.camera.position.clone().sub(hub).setY(0);
     if (away.lengthSq() < 1) away.set(0, 0, 1);
     away.normalize();
-    const distance = 430 * TURBINE_SCALE;
+    const distance = SELECT_DISTANCE_M * TURBINE_SCALE;
     // The panels cover the right and the bottom of the page: stand a little to the right of the line to
     // the turbine and look below its hub, which puts it left of centre and clear of them.
     const aside = new THREE.Vector3(away.z, 0, -away.x).multiplyScalar(distance * 0.17);
@@ -394,7 +425,8 @@ export class SceneEngine {
     if (fleet) left = fleet.right - host.left;
     const turbine = panel('.twin-turbine');
     if (turbine) right = turbine.left - host.left;
-    for (const below of [panel('.twin-chat'), panel('.twin-alarmfeed')]) {
+    // What lies at the foot of the page: the chat, the alarms, and the caption of the guided tour.
+    for (const below of [panel('.twin-chat'), panel('.twin-alarmfeed'), panel('.twin-tour')]) {
       if (below && below.top - host.top > top + 200) bottom = Math.min(bottom, below.top - host.top);
     }
     // On a small window the panels leave nothing: then the scene takes the page and lies under them.
@@ -445,9 +477,8 @@ export class SceneEngine {
   }
 
   private overviewPose(): { position: THREE.Vector3; target: THREE.Vector3 } {
-    // From the south-west, along the ridge: the rotors face this way when the wind is the prevailing one.
-    const target = new THREE.Vector3(-600, 290, 340);
-    const position = new THREE.Vector3(-3050, 960, 3500);
+    const target = new THREE.Vector3(...OVERVIEW.target);
+    const position = new THREE.Vector3(...OVERVIEW.position);
     const aspect = this.camera.aspect || 1.6;
     if (aspect < 1.5) position.sub(target).multiplyScalar(1.5 / aspect).add(target); // step back on a narrow window
     return { position, target };
@@ -661,6 +692,8 @@ export class SceneEngine {
     node.appendChild(name);
     if (turbine) {
       node.appendChild(document.createElement('span'));
+      // What the label says from far away, as a marker: a word for a turbine that is not running freely.
+      node.appendChild(document.createElement('em'));
       node.addEventListener('click', () => this.callbacks.onSelect(id));
     } else {
       node.tabIndex = -1;
@@ -756,6 +789,9 @@ export class SceneEngine {
     this.moveStreaks(dt);
     this.renderer.render(this.scene, this.camera);
     if (!this.opened || this.opened.progress < 0.6) this.placeLabels();
+    // A panel can change its size between two sets of values: the tour's caption does with every stop. Look again a few
+    // times a second, so that no label of a component stays under one.
+    if (this.opened && this.frame % 15 === 0) this.readPanels();
     if (this.opened) this.placeParts(this.opened);
     if (this.frame++ === 1) this.resolveReady();
     this.watchFrameTime();
@@ -1021,9 +1057,16 @@ export class SceneEngine {
       if (!anchor) continue;
       v.copy(anchor).project(this.camera);
       const distance = this.camera.position.distanceTo(anchor);
-      const visible = v.z > -1 && v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1 && (!node.classList.contains('place') || distance < 6500);
+      const place = node.classList.contains('place');
+      const visible = v.z > -1 && v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1 && (!place || distance < 6500);
       node.style.display = visible ? '' : 'none';
-      if (visible) shown.push({ node, id, x: (v.x * 0.5 + 0.5) * width, y: (-v.y * 0.5 + 0.5) * height, scale: THREE.MathUtils.clamp(1.12 - distance / 11000, 0.74, 1.08), distance });
+      // A turbine's label is a marker from far away: it keeps its size and says what the turbine is doing.
+      const marker = !place && isMarker(distance, node.dataset.far === 'true');
+      if (!place && (node.dataset.far === 'true') !== marker) {
+        node.dataset.far = marker ? 'true' : 'false';
+        this.labelSizes.delete(id); // another text and another size
+      }
+      if (visible) shown.push({ node, id, x: (v.x * 0.5 + 0.5) * width, y: (-v.y * 0.5 + 0.5) * height, scale: labelScale(distance, marker), distance });
     }
     // Nearest first. A label that would cover one already placed moves up until it is clear.
     shown.sort((a, b) => a.distance - b.distance);

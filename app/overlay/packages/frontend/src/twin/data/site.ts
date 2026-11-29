@@ -40,6 +40,21 @@ export interface TurbineModel {
   ratedRotorRpm: number;
 }
 
+/** A component as it is installed in one turbine (`ref_components`): who made it, its part number, its serial number. */
+export interface InstalledPart {
+  maker: string;
+  model: string;
+  serial: string;
+}
+
+/** A spare part of the stores (`ref_spare_parts`). The stock is the reference data's figure, not a live count. */
+export interface SparePart {
+  id: string;
+  name: string;
+  onHand: number;
+  leadDays: number;
+}
+
 export interface Site {
   site: {
     id: string;
@@ -54,12 +69,45 @@ export interface Site {
   };
   turbineModel: TurbineModel;
   turbines: SiteTurbine[];
+  /** By turbine, then by component code. */
+  components: Record<string, Record<string, InstalledPart>>;
+  /** By component code. A kind of component the stores hold nothing for has no entry. */
+  spares: Record<string, SparePart[]>;
   infrastructure: SitePlace[];
   roads: SiteRoad[];
-  terrain: { grid: number; sizeM: number; minElevationM: number; maxElevationM: number; elevationsDm: number[][] };
+  /** `source` and `credit`: whose heights these are when the ground is a real place's; null for the invented ground. */
+  terrain: { grid: number; sizeM: number; minElevationM: number; maxElevationM: number; source: string | null; credit: string | null; elevationsDm: number[][] };
 }
 
 export const SITE = JSON.parse(SITE_DATA_JSON) as Site;
+
+/** The component of that kind in that turbine, or null when the reference data has none. */
+export function installedPart(turbineId: string, code: string): InstalledPart | null {
+  return SITE.components[turbineId]?.[code] ?? null;
+}
+
+/** The part number and the serial number as a component's label shows them: `FD-3P-97 · S/N GBX94214382`. */
+export function partNumber(turbineId: string, code: string): string {
+  const part = installedPart(turbineId, code);
+  return part ? `${part.model} · S/N ${part.serial}` : '';
+}
+
+/** The spare parts the stores hold for a kind of component, as the reference data lists them. */
+export function sparesFor(code: string): SparePart[] {
+  return SITE.spares[code] ?? [];
+}
+
+/** The stock of a spare part in a few words: how many are on hand, and how long a new one takes. */
+export function spareStock(spare: SparePart): string {
+  return `${spare.onHand === 0 ? 'none' : spare.onHand} on hand · ${spare.leadDays} d to get`;
+}
+
+/** The spare parts of one kind of component in a few words: how many the stores list, and how many of them they are out of. */
+export function sparesSummary(spares: SparePart[]): string {
+  const out = spares.filter((s) => s.onHand === 0).length;
+  const listed = `${spares.length} spare part${spares.length === 1 ? '' : 's'} listed`;
+  return out === 0 ? `${listed}, all on hand` : `${listed}, ${out} not on hand`;
+}
 
 /**
  * Thresholds on the gearbox signals. The early warning at 4.0 mm/s and 72 °C is the one the operations

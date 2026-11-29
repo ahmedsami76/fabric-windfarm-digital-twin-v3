@@ -11,7 +11,7 @@ import type { Alarm, CommandEntry, DiagnosticStep, LiveState, TrendPoint, Turbin
 import { POSSIBLE_HINT, type TurbinePerformance, dollars } from '../data/performance';
 import type { TwinDataProvider } from '../data/provider';
 import { fallbackNote } from '../data/routes';
-import { ALARM_OIL_TEMP, ALARM_VIBRATION, EARLY_OIL_TEMP, EARLY_VIBRATION, SITE, WATCH_YAW_ERROR } from '../data/site';
+import { ALARM_OIL_TEMP, ALARM_VIBRATION, EARLY_OIL_TEMP, EARLY_VIBRATION, SITE, WATCH_YAW_ERROR, installedPart, spareStock, sparesFor, sparesSummary } from '../data/site';
 import { STATE_COLOR } from '../scene/turbine';
 import { clock, errorText, stateLabel, unitLabel } from './format';
 
@@ -55,6 +55,11 @@ export function FleetList({ live, selected, onSelect }: { live: LiveState | null
         })}
       </ul>
       <p className="twin-note">Power in MW of {(RATED / 1000).toFixed(1)}</p>
+      {SITE.terrain.source ? (
+        <p className="twin-note" title={`The ground is that of a real place: its heights are from the ${SITE.terrain.source}. The wind farm on it is invented.`}>
+          Ground: {SITE.terrain.credit ?? SITE.terrain.source}
+        </p>
+      ) : null}
     </aside>
   );
 }
@@ -158,20 +163,69 @@ interface TurbinePanelProps {
   onHotPart: (part: PartKey | null) => void;
   onClose: () => void;
   onAsk: (question: string) => void;
+  /** The component whose part and spare parts are held open from outside: the guided tour's, or none. */
+  showPart?: PartKey | null;
 }
 
-/** The components of the opened turbine: condition, name, live values, active alarms, and a question to the data agent. */
-function ComponentList({ turbine, turbineId, alarms, hotPart, onHotPart, onAsk }: { turbine: TurbineLive; turbineId: string; alarms: Alarm[]; hotPart: PartKey | null; onHotPart: (part: PartKey | null) => void; onAsk: (question: string) => void }) {
+/**
+ * The components of the opened turbine: condition, name, live values, active alarms, and a question to the data agent.
+ * Under each stands the part that is installed, by its part number and serial number, with a mark when the stores
+ * are out of a spare part for it. Opened, the line gives the maker and the spare parts of that kind of component.
+ * All of it is the reference data the app was built with (`ref_components`, `ref_spare_parts`): the stock is the
+ * figure of that file, not a count somebody made today.
+ *
+ * `showPart` opens the line of one component from outside: the guided tour, while it stands at that component.
+ */
+function ComponentList({ turbine, turbineId, alarms, hotPart, onHotPart, onAsk, showPart }: { turbine: TurbineLive; turbineId: string; alarms: Alarm[]; hotPart: PartKey | null; onHotPart: (part: PartKey | null) => void; onAsk: (question: string) => void; showPart: PartKey | null }) {
+  /** The components whose line somebody opened by hand. */
+  const [opened, setOpened] = useState<ReadonlySet<PartKey>>(() => new Set());
+  const toggle = (key: PartKey, open: boolean) => {
+    if (showPart === key) return; // the tour holds this one open; it is not somebody's choice
+    setOpened((before) => {
+      if (before.has(key) === open) return before;
+      const after = new Set(before);
+      if (open) after.add(key);
+      else after.delete(key);
+      return after;
+    });
+  };
   return (
     <>
       <ul className="twin-parts">
-        {componentStatus(turbine, alarms).map((c) => (
+        {componentStatus(turbine, alarms).map((c) => {
+          const installed = installedPart(turbineId, c.key);
+          const spares = sparesFor(c.key);
+          const missing = spares.filter((s) => s.onHand === 0).length;
+          return (
           <li key={c.key} className={`level${c.level}${hotPart === c.key ? ' hot' : ''}`} onPointerEnter={() => onHotPart(c.key)} onPointerLeave={() => onHotPart(null)}>
             <i className="dot" />
             <div>
               <b>{c.name}</b>
               <span>{c.values.length > 0 ? c.values.join(' · ') : 'no live signal'}</span>
               {c.alarms.length > 0 ? <em>{c.alarms.join(' · ')}</em> : null}
+              {installed ? (
+                <details className="twin-partinfo" open={opened.has(c.key) || showPart === c.key} onToggle={(event) => toggle(c.key, event.currentTarget.open)}>
+                  <summary title="The part that is installed: its part number and serial number. Open it for the maker and the spare parts of the stores.">
+                    {installed.model} · S/N {installed.serial}
+                    {missing > 0 ? <i title={`${missing} of ${spares.length} spare parts for it are not on hand`}>!</i> : null}
+                  </summary>
+                  <p>
+                    Made by {installed.maker}. {spares.length === 0 ? 'The stores list no spare part for this kind of component.' : `${sparesSummary(spares)}:`}
+                  </p>
+                  {spares.length > 0 ? (
+                    <ul>
+                      {spares.map((s) => (
+                        <li key={s.id} className={s.onHand === 0 ? 'none' : ''}>
+                          <div>{s.name}</div>
+                          <small>
+                            {s.id} · {spareStock(s)}
+                          </small>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </details>
+              ) : null}
             </div>
             <button type="button" className="twin-icon" title={`Ask the data agent about the ${c.name.toLowerCase()} of ${turbineId}`} aria-label={`Ask the data agent about the ${c.name.toLowerCase()} of ${turbineId}`} onClick={() => onAsk(componentQuestion(turbineId, c))}>
               <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
@@ -179,10 +233,12 @@ function ComponentList({ turbine, turbineId, alarms, hotPart, onHotPart, onAsk }
               </svg>
             </button>
           </li>
-        ))}
+          );
+        })}
       </ul>
       <p className="twin-note">
-        Green: no alarm. Amber: a value worth watching (the gearbox past its early warning, a yaw error over {WATCH_YAW_ERROR.toFixed(0)}°). Red: an alarm of the turbine controller, never a reading alone.
+        Green: no alarm. Amber: a value worth watching (the gearbox past its early warning, a yaw error over {WATCH_YAW_ERROR.toFixed(0)}°). Red: an alarm of the turbine controller, never a reading alone. Part numbers and
+        spare parts are the reference data's; the stock is that file's figure.
       </p>
     </>
   );
@@ -219,7 +275,7 @@ function PossibleLine({ performance, route }: { performance: TurbinePerformance 
   );
 }
 
-export function TurbinePanel({ turbine, turbineId, performance, alarms, commands, route, now, provider, exploded, onExplode, hotPart, onHotPart, onClose, onAsk }: TurbinePanelProps) {
+export function TurbinePanel({ turbine, turbineId, performance, alarms, commands, route, now, provider, exploded, onExplode, hotPart, onHotPart, onClose, onAsk, showPart = null }: TurbinePanelProps) {
   const [trend, setTrend] = useState<TrendPoint[]>([]);
   const [trendError, setTrendError] = useState<string | null>(null);
 
@@ -279,7 +335,7 @@ export function TurbinePanel({ turbine, turbineId, performance, alarms, commands
         </svg>
         {exploded ? 'Put the turbine back together' : 'Exploded view: take the turbine apart'}
       </button>
-      {t && exploded ? <ComponentList turbine={t} turbineId={turbineId} alarms={alarms} hotPart={hotPart} onHotPart={onHotPart} onAsk={onAsk} /> : null}
+      {t && exploded ? <ComponentList turbine={t} turbineId={turbineId} alarms={alarms} hotPart={hotPart} onHotPart={onHotPart} onAsk={onAsk} showPart={showPart} /> : null}
       {t && !exploded ? (
         <>
           <div className="twin-tiles">

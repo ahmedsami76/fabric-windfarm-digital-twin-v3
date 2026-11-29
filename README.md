@@ -40,11 +40,13 @@ A plan ends with its apply line, an apply that stops with the line that goes on,
 
 **To resume**, run the line the apply ended with: it looks before it does anything and makes nothing twice. Exit code 3 names what is yours to do, 4 means something is still running. After an apply that ended before Fabric answered a request to run a notebook, the runner lists the runs and takes `--adopt-job STEP=ID` or `--resubmit STEP`. A refused apply says what differs from the plan that was approved, in words, and ends with the plan to make.
 
+**The by-hand edition.** `fabric-windfarm-digital-twin-v3-manual` is this repository without the runner: the same phases, guides, scripts, data and twin, deployed by hand from the guides. It is not developed apart. `python3 tools/make-manual-edition.py SOURCE OUTPUT` makes it from a clean copy of this repository, and stops when a guide says something about the runner that its rules do not know; `simulator/tests/test_manual_edition.py` makes it from the files as they are. It is delivered with every version of this repository.
+
 **Three words, kept apart**: *provisioned* (the things exist), *blocked* (a step waits, failed or still runs), *demo-ready* (fresh telemetry measured now, usable Lakehouse data, and for the twin the deployed app's own connection check, given with `--app-check`).
 
 ## Status
 
-**Version 3.0.4, of 28 November 2026.** Version 3.0.3 of this repository was deployed on a tenant on 27 November 2026 with the runner: one deployment from nothing, Phases 1 to 4 and the provisioning of Phase 5, `provisioned yes: 49 of 49`. That evening the operations agent proposed a curtailment, a person approved it in Teams, the edge took the command and the twin showed it. [docs/validation-log.md](docs/validation-log.md#the-first-deployment-on-a-tenant-27-november-2026) has the run stop by stop. Version 3.0.4 is what that run taught, and **its changes have not run on a tenant**: they are tested offline.
+**Version 3.0.6, of 28 November 2026.** Version 3.0.3 of this repository was deployed on a tenant on 27 November 2026 with the runner: one deployment from nothing, Phases 1 to 4 and the provisioning of Phase 5, `provisioned yes: 49 of 49`. That evening the operations agent proposed a curtailment, a person approved it in Teams, the edge took the command and the twin showed it. [docs/validation-log.md](docs/validation-log.md#the-first-deployment-on-a-tenant-27-november-2026) has the run stop by stop. Version 3.0.4 is what that run taught. Version 3.0.5 adds to the twin a guided tour, labels that read from far away, and the part numbers and spare parts of every component ([app/README.md](app/README.md#the-guided-tour)). Version 3.0.6 adds a tool that puts the site on the ground of a real place ([docs/18-real-terrain.md](docs/18-real-terrain.md)); as delivered the site is the invented one, unchanged. Neither changes anything in the runner. **None of these versions' changes have run on a tenant**: they are tested offline, and the twin's in its preview.
 
 Before this repository, every phase was deployed on a tenant by hand between 19 and 25 November 2026, and the runner deployed Phases 1 to 4 and provisioned Phase 5 between 25 and 27 November, with the repositories before this one. [docs/06-lineage.md](docs/06-lineage.md) says what was seen there, part by part.
 
@@ -53,9 +55,11 @@ Before this repository, every phase was deployed on a tenant by hand between 19 
 | Phases 1 to 4 and the provisioning of Phase 5, with the runner | Seen on a tenant with version 3.0.3, 27 November 2026. Not seen there: `--app-check`, the confirmation of the agent's message, and so `demo-ready yes` |
 | Phase 5 end to end | The agent's proposal, the approval, the command at the edge and the card in the twin: seen once, 27 November, out of order. The rehearsal of [docs/17-phase5-rehearsal.md](docs/17-phase5-rehearsal.md) with its sheet: not done |
 | What version 3.0.4 changed (the gate without a minimum of alarms; what is tried again; the operations agent made in the portal; the lines the runner ends with; scripts by hand; the twin's texts) | Tested offline against stand-ins for Azure and Fabric. Not run on a tenant |
+| The site on real ground (version 3.0.6): `tools/real-terrain.py` | Tested against a stand-in for the elevation service; its request was tried against the real service on 28 November 2026, from outside. **The tool itself has not run against the service**: the first run on your computer is the first real one. The delivered site is the invented one |
+| What version 3.0.5 changed (the twin: the guided tour, the markers, part numbers and spare parts) | Tested, and looked at in the preview on sample values. Not deployed. Not tried: `?tour` in the address through the sign-in of the app |
 | A subscription and a tenant that have never held the demo (resource providers, the Custom Locations identity, a capacity made by the runner) | Tested offline. Not seen: the run of 27 November was in a subscription that had held the demo |
-| The automated tests | `python -m pytest` in `simulator/`: 467 tests, 175 of them the runner's. `bash tools/script-tests/run.sh`: 232 scenarios of the shell scripts against stand-in commands, under mawk and GNU awk |
-| The twin's own tests | `npm test` in `app/`: 148 tests of the page's and the functions' code. A picture script opens the preview in a browser and checks nine views |
+| The automated tests | `python -m pytest` in `simulator/`: 520 tests, 175 of them the runner's. `bash tools/script-tests/run.sh`: 232 scenarios of the shell scripts against stand-in commands, under mawk and GNU awk |
+| The twin's own tests | `npm test` in `app/`: 190 tests of the page's and the functions' code. A picture script opens the preview in a browser, takes seventeen pictures and checks what they show |
 | The log of this repository | [docs/validation-log.md](docs/validation-log.md): what was asked, what was decided, what was found, what is unproven |
 
 "What has and has not been verified" in [docs/00-architecture.md](docs/00-architecture.md) has the details for each phase.
@@ -85,6 +89,7 @@ Before this repository, every phase was deployed on a tenant by hand between 19 
 | [docs/15-deployment-runner.md](docs/15-deployment-runner.md) | The deployment runner: every step, what it will never do, how a choice is settled, what an approval covers |
 | [docs/16-first-deployment.md](docs/16-first-deployment.md) | The first deployment with the runner, step by step, with what the run of 27 November 2026 met |
 | [docs/17-phase5-rehearsal.md](docs/17-phase5-rehearsal.md) | Phase 5, one rehearsal with the clock: the path alone, then the agent's proposal and your approval, with what to write down at each point. `provisioned` is not "verified end to end" until its sheet is filled in |
+| [docs/18-real-terrain.md](docs/18-real-terrain.md) | The site on the ground of a real place: one line, the way by hand when the download does not go through, what changes and what was tried |
 | [docs/06-lineage.md](docs/06-lineage.md) | Where this repository comes from, what ran on a tenant with the repositories before it, and where their records are |
 | [docs/validation-log.md](docs/validation-log.md) | The log of this repository |
 
@@ -106,7 +111,7 @@ Before this repository, every phase was deployed on a tenant by hand between 19 
 | `fabric/notebooks/` | Eleven notebooks. 01 to 04, Phase 1: load the reference tables, generate the history, refresh the forecast, answer the question bank. 05 to 08, Phase 2: model tables, semantic model, its test, report. 09 to 11, Phase 3: build the data agent, test it, build the ontology |
 | `fabric/data-agent/`, `fabric/ontology/`, `fabric/operations-agent/` | Phase 3: the data agent's instructions and example queries, the ontology's definition, the operations agent's goals and instructions. Generated from `tools/agent_spec.py`. `bash infra/10-read-ontology.sh` reads the definition of the workspace's ontology items as Fabric gives it and saves it under `fabric/ontology/saved/`, for the move to the new ontology experience (the old one, which notebook 11 writes, retires on 31 January 2027); it changes nothing in Fabric and has not run on a tenant |
 | `app/` | Phase 4: the twin. `overlay/` holds the page (React, Three.js) and the seven functions; `create-app.sh` puts them on Microsoft's Rayfin template; `create-principal.sh` sets up the service principal for real-time values; `preview/` is the twin on sample data in one file; `test/` the tests of its code |
-| `tools/` | Builds the notebooks from their sources; the question bank; the semantic model's definition (`model_spec.py`) and the builder of the Phase 2 notebooks; the definition of the agents and the ontology (`agent_spec.py`), the builder of the Phase 3 files and the check of the T-SQL example queries; local Spark runs of the notebooks; offline KQL checks, one for the grammar and one against the tables' columns and types; guards and scenario tests for the shell scripts |
+| `tools/` | Builds the notebooks from their sources; the question bank; the semantic model's definition (`model_spec.py`) and the builder of the Phase 2 notebooks; the definition of the agents and the ontology (`agent_spec.py`), the builder of the Phase 3 files and the check of the T-SQL example queries; local Spark runs of the notebooks; offline KQL checks, one for the grammar and one against the tables' columns and types; guards and scenario tests for the shell scripts; `real-terrain.py`, which puts the site on the ground of a real place |
 
 ## The demo in one minute
 
@@ -124,7 +129,7 @@ In Fabric, the validation queries show WT-07's gearbox vibration and oil tempera
 ```bash
 cd simulator
 pip install -r requirements-dev.txt
-python -m pytest                                                              # 467 tests
+python -m pytest                                                              # 520 tests
 SITE_FILE=../data/reference/site.json SINK=stdout python -m windfarm_sim | head -n 20   # live messages
 python -m windfarm_sim.history --site ../data/reference/site.json --out /tmp/history    # two years of history as CSV
 cd .. && bash tools/script-tests/run.sh                                       # the shell scripts against stand-in commands

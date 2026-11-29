@@ -1,23 +1,39 @@
 /**
  * The wind farm twin: the 3D scene with its panels. It asks the provider for new values every five
  * seconds and gives them to the scene and the panels.
+ *
+ * The guided tour runs from here too: `data/tour.ts` says where it stops and what it says, this file
+ * turns a stop into a selection, an opened turbine and an open panel, and the scene flies to the place.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { TwinView } from './TwinView';
 import { type PartKey, faultCount } from './data/components';
 import type { LiveState } from './data/contract';
+import { compass, siteFigures } from './data/figures';
 import { NOTABLE_SHARE, POSSIBLE_HINT, PerformanceWindow, type SitePerformance, dollars } from './data/performance';
 import { type Freshness, STOPPED_HINT, type TwinDataProvider, ageText, freshnessOf, pollDelay } from './data/provider';
 import { SITE } from './data/site';
+import { type TourKey, type TourStop, type TourSubject, stepAfter, tourKey, tourRequested, tourStops, tourSubject } from './data/tour';
 import type { SceneEngine } from './scene/SceneEngine';
 import './twin.css';
 import { ChatPanel } from './ui/ChatPanel';
+import { TourBar } from './ui/TourBar';
 import { errorText } from './ui/format';
 import { AlarmFeed, Diagnostics, FleetList, TurbinePanel } from './ui/panels';
 
-const COMPASS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
-const compass = (degrees: number): string => COMPASS[Math.round((((degrees % 360) + 360) % 360) / 22.5) % 16];
+/** A guided tour that is under way. */
+interface TourRun {
+  step: number;
+  /** The turbine and the component this round visits, chosen from the values at its start. */
+  subject: TourSubject;
+  /** It waits: somebody asked it to, or took the camera or a panel. */
+  paused: boolean;
+  /** It starts again after its last stop. */
+  loop: boolean;
+  /** Counts each time a stop is shown, so that the time of the stop starts again. */
+  shown: number;
+}
 
 function useNow(everyMs: number): number {
   const [now, setNow] = useState(() => Date.now());
@@ -41,6 +57,13 @@ export function TwinApp({ provider }: { provider: TwinDataProvider }) {
   const [chatOpen, setChatOpen] = useState(true);
   const [chatRequest, setChatRequest] = useState<{ key: number; question: string } | null>(null);
   const [checking, setChecking] = useState(false);
+  const [tour, setTour] = useState<TourRun | null>(null);
+  /** Changes when the tour arrives at a stop: the scene then flies to the place of that stop. */
+  const [frameKey, setFrameKey] = useState(0);
+  /** `?tour` or `?tour=loop` in the address: a tour that starts by itself with the first values. */
+  const [wanted, setWanted] = useState(() => tourRequested());
+  /** Whether the chat was open when the tour began: it is put back that way at the end. */
+  const chatBefore = useRef(true);
   const engine = useRef<SceneEngine | null>(null);
   const now = useNow(1000);
 
@@ -74,15 +97,7 @@ export function TwinApp({ provider }: { provider: TwinDataProvider }) {
     };
   }, [provider]);
 
-  const kpi = useMemo(() => {
-    const turbines = live?.turbines ?? [];
-    const producing = turbines.filter((t) => t.activePower > 1).length;
-    const powerMw = turbines.reduce((sum, t) => sum + t.activePower, 0) / 1000;
-    const wind = live?.weather ?? (turbines.length ? { windSpeed: turbines.reduce((s, t) => s + t.windSpeed, 0) / turbines.length, windDirection: turbines[0].windDirection } : null);
-    // Turbines a command holds below rated power: the limits the edge's log calls "in force".
-    const limited = live?.commands ? new Set(live.commands.filter((c) => c.command === 'curtail' && c.status === 'in force').map((c) => c.turbineId)).size : null;
-    return { producing, powerMw, wind, reporting: turbines.length, limited };
-  }, [live]);
+  const kpi = useMemo(() => siteFigures(live), [live]);
 
   const ageS = live?.asOf ? Math.max(0, Math.round((now - new Date(live.asOf).getTime()) / 1000)) : null;
   const freshness: Freshness = freshnessOf(live, ageS, error !== null);
@@ -108,32 +123,135 @@ export function TwinApp({ provider }: { provider: TwinDataProvider }) {
     setHotPart(null);
   }, []);
   const exploded = selected !== null && opened === selected;
+  const tourOn = tour !== null;
   useEffect(() => {
-    if (!exploded) return undefined;
+    if (!exploded || tourOn) return undefined; // on a tour, Esc ends the tour and leaves the turbine as it is
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setOpened(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [exploded]);
+  }, [exploded, tourOn]);
 
-  // The chat covers part of the scene: with it opened or closed, an opened turbine is fitted to what is left.
+  // The chat and the tour's caption cover part of the scene: when either comes or goes, an opened turbine is
+  // fitted to what is left.
   useEffect(() => {
     engine.current?.reframe();
-  }, [chatOpen]);
+  }, [chatOpen, tourOn]);
+
+  // ---------------------------------------------------------------- the guided tour
+
+  const stops = useMemo(() => (tour ? tourStops(tour.subject, live, performance, tour.loop) : []), [tour, live, performance]);
+  /** Put a stop on the screen: what is selected, what is open, and the camera at its place. */
+  const showStop = (stop: TourStop) => {
+    const view = stop.view;
+    setSelected(view.kind === 'site' ? null : view.turbineId);
+    setOpened(view.kind === 'opened' ? view.turbineId : null);
+    setHotPart(view.kind === 'opened' ? view.part : null);
+    setChatOpen(stop.focus === 'chat');
+    setFrameKey((key) => key + 1);
+  };
+  /** Start a round at its first stop. It visits the turbine that has the most to tell right now. */
+  const startTour = (loop: boolean, shown = 1) => {
+    const subject = tourSubject(live);
+    if (!tour) chatBefore.current = chatOpen;
+    setTour({ step: 0, subject, paused: false, loop, shown });
+    showStop(tourStops(subject, live, performance, loop)[0]);
+  };
+  /** Go to a stop, or back to the one the tour waits at, and let its time start again. */
+  const goTo = (step: number) => {
+    if (!tour || !stops[step]) return;
+    setTour({ ...tour, step, paused: false, shown: tour.shown + 1 });
+    showStop(stops[step]);
+  };
+  /** End the tour where it is. What is on the screen stays; the chat goes back to how it was. */
+  const endTour = () => {
+    if (!tour) return;
+    setTour(null);
+    setHotPart(null);
+    setChatOpen(chatBefore.current);
+  };
+  const nextStop = () => {
+    if (!tour) return;
+    const next = stepAfter(tour.step, stops.length, tour.loop);
+    if (next === null) endTour();
+    else if (next === 0) startTour(true, tour.shown + 1); // a new round looks at the site as it is by then
+    else goTo(next);
+  };
+  /** The tour waits when somebody takes the camera, a turbine or a panel: what they chose stays on the screen. */
+  const pauseTour = useCallback(() => setTour((run) => (run && !run.paused ? { ...run, paused: true } : run)), []);
+
+  // The time of a stop. The timer calls whatever `nextStop` is by then: the values have moved on meanwhile.
+  const keys = useRef<Record<TourKey, () => void>>({ next: () => undefined, back: () => undefined, pause: () => undefined, end: () => undefined });
+  useEffect(() => {
+    keys.current = {
+      next: nextStop,
+      back: () => goTo(Math.max(0, (tour?.step ?? 0) - 1)),
+      pause: () => (tour?.paused ? goTo(tour.step) : pauseTour()),
+      end: endTour,
+    };
+  });
+  const step = tour?.step ?? -1;
+  const waiting = tour?.paused ?? false;
+  const shown = tour?.shown ?? 0;
+  const seconds = stops[step]?.seconds ?? 0;
+  useEffect(() => {
+    if (step < 0 || waiting || seconds <= 0) return undefined;
+    const timer = window.setTimeout(() => keys.current.next(), seconds * 1000);
+    return () => window.clearTimeout(timer);
+  }, [step, waiting, shown, seconds]);
+
+  // The keys of a presenter's clicker, and Esc. Not while the connection check is open.
+  useEffect(() => {
+    if (!tourOn || checking) return undefined;
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      const action = tourKey(event.key, {
+        typing: Boolean(target?.closest('input, textarea, select, [contenteditable="true"]')),
+        onControl: Boolean(target?.closest('button, a')),
+        modified: event.ctrlKey || event.altKey || event.metaKey,
+      });
+      if (!action) return;
+      event.preventDefault();
+      keys.current[action]();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [tourOn, checking]);
+
+  // A tour asked for in the address starts with the first values, once.
+  useEffect(() => {
+    if (!live || !wanted) return;
+    setWanted(null);
+    startTour(wanted === 'loop');
+    // Only the first values start it; what `startTour` reads is of that moment.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [live, wanted]);
+
+  /** A selection somebody made by hand, in the scene or in a panel. */
+  const choose = useCallback(
+    (id: string | null) => {
+      pauseTour();
+      select(id);
+    },
+    [pauseTour, select]
+  );
 
   const selectedLive = live?.turbines.find((t) => t.id === selected);
   // "Ends in 12 min" counts on the clock the times were written by. For Fabric that is the present; the
   // simulation has a clock of its own, which the preview can move ahead.
   const dataNow = live?.source === 'sample' && live.asOf ? new Date(live.asOf).getTime() : now;
   const ask = (question: string) => {
+    pauseTour();
     setChatOpen(true);
     setChatRequest({ key: Date.now(), question });
   };
+  const stop = tour ? stops[tour.step] : undefined;
+  const rootClass = ['twin-root', selected ? 'has-selection' : '', exploded ? 'is-open' : '', chatOpen ? 'chat-open' : '', tour ? 'on-tour' : ''].filter(Boolean).join(' ');
 
   return (
-    <div className={selected ? (exploded ? 'twin-root has-selection is-open' : 'twin-root has-selection') : 'twin-root'}>
-      <TwinView live={live} selected={selected} exploded={exploded} hotPart={hotPart} onPart={setHotPart} onSelect={select} engineRef={engine} />
+    <div className={rootClass} data-tour-focus={stop?.focus ?? undefined}>
+      <TwinView live={live} selected={selected} exploded={exploded} hotPart={hotPart} onPart={setHotPart} onSelect={choose} engineRef={engine} frameKey={frameKey} onTouch={pauseTour} />
 
       <header className="twin-panel twin-top">
         <div className="twin-title">
@@ -206,13 +324,41 @@ export function TwinApp({ provider }: { provider: TwinDataProvider }) {
           <i />
           {badge[freshness]}
         </button>
-        <button type="button" className="twin-button" onClick={() => { select(null); engine.current?.overview(); }}>
-          Whole site
-        </button>
+        <div className="twin-top-buttons">
+          <button type="button" className="twin-button twin-whole" onClick={() => { choose(null); engine.current?.overview(); }}>
+            Whole site
+          </button>
+          <button
+            type="button"
+            className={tour ? 'twin-button twin-tour-start on' : 'twin-button twin-tour-start'}
+            aria-pressed={tourOn}
+            disabled={!live}
+            onClick={() => (tour ? endTour() : startTour(false))}
+            title={live ? (tour ? 'End the guided tour (Esc)' : 'A guided tour of the twin: it moves the camera and says what is on the screen. It sends no question and no command.') : 'The tour starts when the first values have arrived'}
+          >
+            {tour ? 'End tour' : 'Tour'}
+          </button>
+        </div>
       </header>
+      {tour && stop ? (
+        <TourBar
+          stop={stop}
+          step={tour.step}
+          count={stops.length}
+          paused={tour.paused}
+          loop={tour.loop}
+          shown={tour.shown}
+          onBack={() => keys.current.back()}
+          onNext={() => keys.current.next()}
+          onPause={pauseTour}
+          onResume={() => goTo(tour.step)}
+          onLoop={() => setTour({ ...tour, loop: !tour.loop })}
+          onEnd={endTour}
+        />
+      ) : null}
 
-      <FleetList live={live} selected={selected} onSelect={select} />
-      <AlarmFeed alarms={live?.alarms ?? []} commands={live?.commands ?? null} route={live?.route ?? ''} onSelect={select} />
+      <FleetList live={live} selected={selected} onSelect={choose} />
+      <AlarmFeed alarms={live?.alarms ?? []} commands={live?.commands ?? null} route={live?.route ?? ''} onSelect={choose} />
       {selected ? (
         <TurbinePanel
           key={selected}
@@ -225,14 +371,26 @@ export function TwinApp({ provider }: { provider: TwinDataProvider }) {
           now={dataNow}
           provider={provider}
           exploded={exploded}
-          onExplode={(open) => setOpened(open ? selected : null)}
+          onExplode={(open) => {
+            pauseTour();
+            setOpened(open ? selected : null);
+          }}
           hotPart={hotPart}
           onHotPart={setHotPart}
-          onClose={() => select(null)}
+          onClose={() => choose(null)}
           onAsk={ask}
+          showPart={stop?.key === 'part' && stop.view.kind === 'opened' ? stop.view.part : null}
         />
       ) : null}
-      <ChatPanel provider={provider} request={chatRequest} open={chatOpen} onToggle={() => setChatOpen((o) => !o)} />
+      <ChatPanel
+        provider={provider}
+        request={chatRequest}
+        open={chatOpen}
+        onToggle={() => {
+          pauseTour();
+          setChatOpen((o) => !o);
+        }}
+      />
 
       {error && freshness === 'error' ? (
         <button type="button" className="twin-toast" onClick={() => setChecking(true)}>

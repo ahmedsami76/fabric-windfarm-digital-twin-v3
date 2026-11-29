@@ -46,9 +46,10 @@ def test_parse_duration():
 
 
 def test_committed_reference_data_matches_the_generator(tmp_path):
-    """data/reference must be regenerated whenever the generator or the alarm catalogue changes."""
-    sitegen.generate(tmp_path, seed=42)
+    """data/reference must be regenerated whenever the generator or the alarm catalogue changes. On the ground of a
+    real place (tools/real-terrain.py) it is the generator's output for that ground: the heights the folder holds."""
     committed = SITE_FILE.parent
+    sitegen.generate(tmp_path, seed=42, terrain=sitegen.kept_terrain(committed))
     generated = sorted(p.relative_to(tmp_path) for p in tmp_path.rglob("*") if p.is_file())
     assert generated == sorted(p.relative_to(committed) for p in committed.rglob("*") if p.is_file())
     stale = [str(rel) for rel in generated if not filecmp.cmp(tmp_path / rel, committed / rel, shallow=False)]

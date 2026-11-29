@@ -28,6 +28,49 @@ def test_twin_site_data_is_current():
     assert json.dumps(data, separators=(",", ":")).replace("\\", "\\\\").replace("'", "\\'") in text
 
 
+def test_twin_parts_are_the_reference_data_and_a_file_that_does_not_fit_stops_the_build(tmp_path, monkeypatch):
+    """The part numbers and spare parts the twin shows come from components.csv and spare_parts.csv, row for row.
+    A component of a turbine the site does not have, a turbine that lacks a kind of component, and a spare part
+    for a kind no turbine has are refused: the page would show a part that the Lakehouse does not know."""
+    import csv
+    import shutil
+
+    import pytest
+    tool = _load("build_twin_assets", REPO / "tools" / "build-twin-assets.py")
+    data = tool.build()
+    with (tool.REF / "components.csv").open(encoding="utf-8", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    assert sum(len(of) for of in data["components"].values()) == len(rows) == 12 * 11
+    for row in rows:
+        assert data["components"][row["turbineId"]][row["componentCode"]] == {
+            "maker": row["manufacturer"], "model": row["model"], "serial": row["serialNumber"]}
+    with (tool.REF / "spare_parts.csv").open(encoding="utf-8", newline="") as handle:
+        spares = list(csv.DictReader(handle))
+    assert sum(len(of) for of in data["spares"].values()) == len(spares)
+    for row in spares:
+        assert {"id": row["partId"], "name": row["description"], "onHand": int(row["quantityOnHand"]),
+                "leadDays": int(row["leadTimeDays"])} in data["spares"][row["componentCode"]]
+
+    reference = tool.REF
+
+    def with_changed(name: str, change) -> None:
+        ref = tmp_path / name.replace(".", "_") / str(len(list(tmp_path.iterdir())))
+        shutil.copytree(reference, ref)
+        lines = (ref / name).read_text(encoding="utf-8").splitlines()
+        (ref / name).write_text("\n".join(change(lines)) + "\n", encoding="utf-8")
+        monkeypatch.setattr(tool, "REF", ref)
+
+    with_changed("components.csv", lambda lines: lines + [lines[1].replace("WT-01", "WT-99")])
+    with pytest.raises(SystemExit, match="WT-99, which the site does not have"):
+        tool.build()
+    with_changed("components.csv", lambda lines: [line for line in lines if not line.startswith("WT-05-GBX,")])
+    with pytest.raises(SystemExit, match="WT-05 lacks .*GBX"):
+        tool.build()
+    with_changed("spare_parts.csv", lambda lines: lines + ["SP-XYZ-1,A part for nothing,XYZ,1,1,5,10,OM-01"])
+    with pytest.raises(SystemExit, match="SP-XYZ-1 is for XYZ, which no turbine has"):
+        tool.build()
+
+
 def test_contract_is_the_same_on_both_sides():
     frontend = (OVERLAY / "frontend" / "src" / "twin" / "data" / "contract.ts").read_text(encoding="utf-8")
     functions = (OVERLAY / "functions" / "src" / "contract.ts").read_text(encoding="utf-8")

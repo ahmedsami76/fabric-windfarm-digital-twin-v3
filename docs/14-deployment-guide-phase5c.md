@@ -229,7 +229,7 @@ If it says you are not signed in, run `npx rayfin login` in the same terminal an
 
 **[Fabric]** Open **WindFarmTwin** and select the badge at the top right for the connection check.
 
-**Check.** The three `build` lines read `37e98de7a062`, and the Eventhouse route has a new last line:
+**Check.** The three `build` lines read `4fabf973e4eb` (on a ground from `tools/real-terrain.py` the build has another number: the one in `app/overlay/packages/functions/src/build.ts`), and the Eventhouse route has a new last line:
 
 ```text
 PASS  Eventhouse route: command log: … lines in the last 24h, … limits in force

@@ -395,3 +395,162 @@ Everything of this issue, on a tenant. For the deployment of 27 November, the up
 | Tests and scenarios, and the stand-ins they run against | `simulator/tests/test_deploy_runner.py`, `simulator/tests/deploy_fakes.py`, `simulator/tests/test_phase5b.py`, `app/test/commands.spec.ts`, `app/test/routes.spec.ts`, `tools/script-tests/run.sh`, `tools/script-tests/stubs/az`, `tools/script-tests/stubs/timeout` |
 | Documents | `docs/00-quick-start.md`, `README.md`, `VERSION`, `app/README.md`, `docs/00-architecture.md`, `docs/03-roadmap.md`, `docs/06-lineage.md`, `docs/09-deployment-guide-phase3.md`, `docs/11-deployment-guide-phase4.md`, `docs/13-deployment-guide-phase5b.md`, `docs/14-deployment-guide-phase5c.md`, `docs/15-deployment-runner.md`, `docs/16-first-deployment.md`, `docs/17-phase5-rehearsal.md`, `docs/troubleshooting.md`, `docs/validation-log.md` |
 | A picture, taken again from the preview: the line that names what was delivered | `docs/images/twin-possible-power.jpg` |
+
+## Fifth issue: a guided tour, markers and part numbers
+
+The second of the three things in the order the user confirmed on 28 November 2026 at 15:16 ("proceed with your proposed order and provide both repos"): what the list of 27 November called "small things in the scene". A guided tour, for showing the twin with no hand on the mouse; labels that read from far away; the part number on a component's label. The fourth thing of that group, a modelled turbine, was named there as the least important and is left out; the roadmap says so.
+
+Two questions came from him while this issue was being built, and both were answered at once:
+
+- 18:05, "can I start from a clean state with the auto version?" Yes: a new deployment takes nothing from an earlier one. He was given the two lines for it with version 3.0.4, which was delivered, and told that 3.0.4 has not run on a tenant, that the earlier deployment is neither needed nor touched, and that this issue would reach a deployment as changed files and one new plan.
+- 18:10, "also, are you done with all changes including the terrain?" No: the fourth issue was delivered, this one was built and not yet delivered, and the terrain was not started.
+
+Nothing of this issue has run on a tenant. It changes the twin's page and its generated site data, adds one tool and corrects one sentence of a guide; **the runner is as it was**, so a plan is not made void by the runner. The app has a new build, which the next plan shows as a change at `p4.scaffold` and `p4.deploy`, and its apply deploys the app again.
+
+### Decisions
+
+| Decision | Why |
+|---|---|
+| A label is a marker beyond 2.4 km: it keeps its size, is filled with the colour of the state and carries one word for a turbine that is not running freely. Near, the label is what it was | The old label shrank with the distance until the view of the whole site showed twelve specks. A turbine that runs freely says nothing, so that the one word on the screen is the one that matters. The word repeats what the colour says, because colour alone must not carry it |
+| The gearbox shows on a marker as a ring, apart from the fill | The state and the condition of the gearbox are two things on the ground already, ring and halo, and a turbine can run at full power with a gearbox alarm |
+| 200 m of slack either side of the distance | A camera that drifts about 2.4 km would flip a label with every frame |
+| The part number on a component's label is the model and the serial number of the part installed in that turbine, from `components.csv`. The spare parts of the stores are in the panel, under a line that is opened | "Part number" meant the number of the part on the page. The spare parts belong to a kind of component, not to the one that is installed, and seven of them do not fit on a label |
+| Part numbers and spare parts are built into the page's site data from the reference files. The app asks Fabric nothing for them | They change when the reference data changes, which is when the app is built. Both routes and the preview then have them, and a number on the page is the one in `ref_components`. The cost: the stock is the figure of the file, and the page says so |
+| The tour is a fixed route of nine stops with fixed times. Only the words follow the values | A time that followed the length of its caption started a stop again whenever a figure gained a digit. Fixed times can be tested: no caption may be longer than can be read in its stop |
+| The tour visits the turbine with the most to tell, chosen when a round starts, and says why | A tour that always went to the same turbine would show a healthy one beside one in fault |
+| The tour sends no question to the data agent, starts no fault and sends no command, and a test reads the code for that | It can run by itself for hours on a screen nobody attends. What it costs must be what the open page costs: the live values, and one trend for the turbine it selects |
+| Anything a person does to the scene or a panel makes the tour wait | The other choice, a tour that takes the page back at its next stop, would close a chat somebody is typing into |
+| **Repeat**, and `?tour=loop` in the address | The use the list named: a screen in a hall. The address is not tried through the sign-in of the app, and the button does not need it |
+| The modelled turbine is left out | It would change the look of the outside and tell nothing new. It needs a modelling program to make and a file format the app does not load today |
+| `tools/make-manual-edition.py` is part of this repository, with a test that makes the edition from the files as they are | The by-hand edition is delivered with every version. Its rules name sentences of the guides, and a guide that changes must fail a test here, not the packaging of the edition later. Its checks are stops that cannot be switched off, where the first form used `assert` |
+
+### Found
+
+| # | I assumed | It was | Seen in | Changed |
+|---|---|---|---|---|
+| 48 | A caption under the top bar, over the sky, covers the least of the picture | At the turbine the tour had stopped at, it covered the hub and the upper half of the rotor, and the turbine's own label | The first picture of the fourth stop | The caption lies at the foot of the page, over the ground in front of the camera, centred in what the alarms, the chat and a turbine's panel leave free. The opened turbine is fitted above it |
+| 49 | One more button fits in the top bar | At 1,600 pixels the bar had about 55 pixels to spare, and the button needs more. The name of the site broke in two, and so did `12 of 12` | The pictures | The bar keeps to one line: smaller gaps, the two buttons together, no figure may break. On a narrow window the name of the site and the detail under "Below possible" are cut short with three dots, and the meter goes below 1,500 pixels. A window narrower than about 1,300 pixels was not looked at |
+| 50 | The panel's list can carry maker, numbers and all spare parts under every component | Lines broke in two, and with eleven components the list no longer fitted the panel: the last three were below its edge | The picture of the opened turbine | One line of numbers under each component, with a mark when the stores are out of a spare part. Opened, it gives the maker and the spare parts. The tour holds the line of its component open |
+| 51 | A stop the tour was sent to is the stop my picture script then sees | A stop lasts thirteen seconds, and under a software renderer a picture takes about as long. The tour went on by itself while the script waited, a key press then moved it one stop further, and the script waited three minutes for a stop that had passed. I first read the output as a key that steps twice | The first run of the picture script, and a probe that printed the stop every second | The script tells the tour to wait for each picture, as a presenter would. It still lets the first stop run out by itself, and checks that a tour that waits is at the same stop seventeen seconds later. Nothing in the page was wrong |
+| 52 | The scene knows where the panels are | It read them when new values arrived, every five seconds. The caption changes its height with every stop, and for some seconds the label of the yaw system lay half under it and the tower's wholly | A picture of the fifth stop | While a turbine is open the engine looks at the panels again a few times a second |
+| 53 | A drag anywhere on the picture takes the camera | My script's drag began on a label of a component, which is a button over the scene: the scene heard nothing, and the tour did not wait. A person who drags a label does not move the camera either | The second run of the picture script | The script drags in free sky. Not changed in the page: that was so before, and a label is small |
+| 54 | "None of it has run on a tenant yet" in the Phase 5a guide, of what the edge asks of a command | Simulator 1.3.0 took one command of the operations agent on 27 November | Reading the guide for this issue | The sentence says what was seen, one accepted command, and what was not: the refusals |
+| 55 | The tests of the tour's captions look at every case | A caption that named a gap before the figure had settled passed them: no test gave figures that were there and not settled | Planted faults: all but one caught | A test for the first minute of a page. Run without the fault first, then with it: caught |
+| 56 | The README of the by-hand edition says what I wrote for it | **In the edition delivered as 3.0.4 it did not.** The script takes sentences about the runner out of the README, and it also took them out of a row it had written itself: the row that says which files ran on a tenant on 27 November, in a deployment made with the runner. What was left was one cell, "What that repository changed afterwards is tested offline only. Its log has the record", a broken row in the status table, and the statement about the tenant was gone. Nothing false stood there, but something true was missing | Reading the edition's README while making 3.0.5 | The script leaves its own row alone and stops when a sentence that is taken out would take a cell of a table with it. A test reads every table of the edition's README for whole rows. Both were tried with the fault put back: the script's stop caught it, and with the stop taken out the test did |
+| 57 | The log of the by-hand edition says of its files what is true of them | For 3.0.4 it said that the edition's scripts and twin "are the files that ran" on the tenant on 27 November. Five scripts and three files of the twin had changed in 3.0.4, after that run | Reading the log's template for 3.0.5, in which the twin changes again | The paragraph says what ran there and with which version, and what changed after that day. The edition's log has a paragraph "Corrected" that names both this and finding 56 |
+
+### Checked
+
+| What | Result |
+|---|---|
+| The Python tests | 472 pass (467 before), with the workbench of `app/` installed and without it. New: the parts in the site data against the two reference files, three files that do not fit and stop the build, and four tests that make the by-hand edition |
+| Of them, the runner's | 175, unchanged |
+| The scenarios of the scripts | 232 of 232 pass, unchanged, under gawk and under mawk |
+| The app | 188 tests (148 before), the type check, the preview built. New: the tour's subject, route, captions against the figures of the top bar and the reference files, reading time, keys and address; the markers; part numbers and spare parts; the site's figures; and a reading of the page's code for what a tour may do |
+| Pictures | Seventeen, in a headless browser, looked at. The script reads the page too: twelve markers from the whole site and what they look like, the marker of a turbine in fault, eleven part numbers in the scene and in the panel, the gearbox's seven spare parts, and the tour from its first stop to Esc, with the waiting and with no question sent. No error in the console |
+| The template's own lint | **Not run.** Microsoft's scaffolder is not run in this session, and the lint rules come with its template. The type check of the workbench passes |
+| The KQL | Unchanged |
+| Generators | All seven current |
+| Links | 357 checked, none broken |
+| Planted faults | 84 planted one at a time: 14 in the markers, 12 in the part numbers, 5 in the site's figures, 35 in the tour's rules and captions, 8 in what the page does with a tour, 10 in the script of the by-hand edition. 83 made a test fail at once; the one that did not is finding 55 |
+| The by-hand edition | Made by the script from the packaged files of this version, and checked in its own folder; its own log has the numbers |
+| The archives | The changes archive laid over the fourth issue gives the full archive, file for file and mode for mode. In such a copy, made in an empty folder, the Python tests and the scenarios were run again |
+
+### Not run
+
+Everything of this issue, on a tenant. The page was looked at in its preview only, on sample values, in one browser at 1,600 by 900 pixels. Not tried: `?tour` in the address of the deployed app; a tour over hours; a touch screen; a window narrower than about 1,300 pixels; the look of the markers with live values of a site in trouble beyond the one fault the preview can make.
+
+### Files
+
+33 files against the fourth issue: 23 changed and 10 new (`app/overlay/packages/frontend/src/twin/data/figures.ts`, `app/overlay/packages/frontend/src/twin/data/markers.ts`, `app/overlay/packages/frontend/src/twin/data/tour.ts`, `app/overlay/packages/frontend/src/twin/scene/views.ts`, `app/overlay/packages/frontend/src/twin/ui/TourBar.tsx`, `app/test/markers.spec.ts`, `app/test/tour.spec.ts`, `docs/images/twin-tour.jpg`, `simulator/tests/test_manual_edition.py`, `tools/make-manual-edition.py`). None removed. The repository has 290 files.
+
+| What | Files |
+|---|---|
+| The guided tour: its route, its captions and its keys; the caption bar; the page that runs it, waits when somebody takes over, and outlines the panel a stop is about | `app/overlay/packages/frontend/src/twin/data/tour.ts`, `app/overlay/packages/frontend/src/twin/ui/TourBar.tsx`, `app/overlay/packages/frontend/src/twin/TwinApp.tsx`, `app/overlay/packages/frontend/src/twin/TwinView.tsx` |
+| The markers: when a label is one, its word, the gearbox's ring; the named places of the camera, apart from the engine | `app/overlay/packages/frontend/src/twin/data/markers.ts`, `app/overlay/packages/frontend/src/twin/scene/views.ts` |
+| The scene: markers, the part number on a component's label, the camera sent to the place of a stop, the word that somebody took the camera, panels looked at again while a turbine is open | `app/overlay/packages/frontend/src/twin/scene/SceneEngine.ts` |
+| Part numbers and spare parts: in the site data and its generator, read by the page, shown in the panel | `tools/build-twin-assets.py`, `app/overlay/packages/frontend/src/twin/assets/site-data.ts`, `app/overlay/packages/frontend/src/twin/data/site.ts`, `app/overlay/packages/frontend/src/twin/ui/panels.tsx` |
+| The site's figures in one place, for the top bar and the tour's captions | `app/overlay/packages/frontend/src/twin/data/figures.ts` |
+| Styles: markers, part numbers, the caption, the outline of a panel, a top bar that keeps to one line | `app/overlay/packages/frontend/src/twin/twin.css` |
+| Generated: the build stamp `98aab0a128d7` twice, the preview. **The app is deployed again by the apply of the next plan** | `app/overlay/packages/frontend/src/twin/data/build.ts`, `app/overlay/packages/functions/src/build.ts`, `app/preview/windfarm-twin-preview.html` |
+| The script that makes the by-hand edition | `tools/make-manual-edition.py` |
+| Tests, and the picture script with its new checks | `app/test/tour.spec.ts`, `app/test/markers.spec.ts`, `app/test/data.spec.ts`, `app/screenshots.mjs`, `simulator/tests/test_phase4.py`, `simulator/tests/test_manual_edition.py` |
+| Documents | `README.md`, `VERSION`, `app/README.md`, `docs/03-roadmap.md`, `docs/06-lineage.md`, `docs/11-deployment-guide-phase4.md`, `docs/12-deployment-guide-phase5a.md`, `docs/14-deployment-guide-phase5c.md`, `docs/validation-log.md` |
+| A picture of the tour, from the preview | `docs/images/twin-tour.jpg` |
+
+## Sixth issue: the site on real ground
+
+The third of the three things in the order confirmed on 28 November 2026. At 20:57 the user wrote: "proceed with issue 5 and 6 and walk me through what you need me to manually do if the unattended method doesn't go through". The fifth issue was delivered first, in both editions. I read "the unattended method" as the download of the elevation data without him, and "manually" as what he does when that fails: first here, where the repository is built, and then on his own computer.
+
+**It did not go through here.** One request to `elevation.nationalmap.gov` from the build's shell was refused by the network's proxy (403: the host is not allowed for the session). It was not tried a second way. So the tool is delivered for his computer, with the way by hand in it for the case that his network refuses too, and he was walked through both.
+
+What could be done from here was done through the session's web reader, which can read a page and cannot fetch a file: the service's description, its answer to the tool's request, and the height of one point.
+
+### Decisions
+
+| Decision | Why |
+|---|---|
+| The site generator builds the same wind farm on a ground it is given, by the layout rules it always had. `tools/real-terrain.py` fetches the ground and calls it | One generator means every file that names a position follows, and everything that names none stays the same file. The simulator, the notebooks and the twin already read those files |
+| The delivered site stays the invented one. The real ground is something he puts there with one line | The tool has not run against the service. Shipping a ground that nobody fetched was not possible, and shipping the tool as the default would make an unproven step part of every deployment |
+| The wind farm stays invented and the page says so | The default place has real wind farms around it. Twelve turbines with invented faults must not look like somebody's real ones |
+| The same square, 129 by 129 heights over six kilometres, with the picture asked for half a cell larger on each side | The service gives a value for the middle of each cell, and the site's grid has its points on the edge of the square. Asked for that way, each value is a point of the grid and nothing has to be resampled |
+| The service is first asked where the picture lies (`f=json`), then the picture is fetched from there, on the same host only | That answer was seen from the real service; it says what the picture covers and gives a plain error when there is none. The address for a browser asks for the picture itself (`f=image`), which the service's documentation describes and which was not seen |
+| A TIFF reader in the tool, with nothing installed | The tool must run where the repository runs. It reads strips and tiles, no compression, LZW and deflate, with predictors, and says what it found when it reads something else |
+| The by-hand way is the same address in a browser, and `--elevation-file` | It covers what is likely to stand in the way on a workstation: a proxy, a firewall, WSL without a route. It does not cover the service being down |
+| The tool stops in a folder that holds a deployment of the runner | A deployment keeps its site on the edge, in the Lakehouse and in its history. A folder that describes another site than its deployment has would make the next plan redo some steps and not others |
+| `sitegen` keeps a real ground when it is run again over the folder | The guide for demonstrations after the warranty's end tells the reader to run it with another date. That line would otherwise have put the invented ground back without a word |
+| The twin's view of the whole site is worked out from where the turbines stand | It was three numbers made for the invented ridge. On another ground the turbines can stand anywhere in the square, and the tour says of that view that every label in it is a marker |
+| Public roads from open map data: not built | The site's own roads lead to turbines that do not exist, so they stay drawn. Public roads would be a second layer from a second service, also untried from here. Said in the guide and the roadmap |
+
+### Found
+
+| # | I assumed | It was | Seen in | Changed |
+|---|---|---|---|---|
+| 58 | The place where the repository is built might reach the elevation service | Refused by the proxy, as the assessment of 27 November expected | The one request | Nothing; the tool runs on his computer. The proxy's message says that allowed hosts are a setting of his account, which he was told |
+| 59 | `sr=4326` on the service's `identify` puts a point given in degrees where it belongs | The service took the numbers as metres of its own frame and answered "NoData" for a point off Africa. The point has to carry its frame itself | The web reader's answer | Only the tool's `exportImage` request is used, with both frames named, and its answer is checked against the square asked for |
+| 60 | A request without `imageSR` and `adjustAspectRatio=false` is the same request | The service answered with another square, in metres of its own frame, stretched to the picture's shape | The web reader, two requests | Both are sent, a test holds the address to the parameters that were seen to work, and the tool refuses an answer over another square |
+| 61 | A reader that reads what my own test writer writes is right | For a file that names a predictor and compresses nothing, both agreed with each other and the library that wrote the fixtures read other numbers: it takes no notice of a predictor without a compression | The test that reads the tests' own files with that library too | The reader does as the library does. The test stays |
+| 62 | Numbers most significant byte first with a floating point predictor are read the way the technical note says | The same library read other numbers than my reader for my writer's file, and I could not settle which is right: a second library could not be installed in this session | The same test | The reader refuses that form and says so. The elevation service's servers write the other byte order |
+| 63 | On a table land the turbines stand above nine tenths of the ground | The layout takes the highest free spots 630 m apart, and a table land has more high ground than twelve turbines can cover | My own test, on its first run | The test checks the layout's rule: no free spot is higher than the lowest turbine |
+| 64 | The simulator's tests hold on any ground | One did not: the limit of the Phase 5 rehearsal on WT-03 "bites from 10 m/s on". On the stand-in's ground WT-03 stands 1.6 km downwind of WT-02 and delivered 1,440 kW at 10 m/s, where the delivered site gives 1,769 | The whole suite on a copy of the repository standing on the stand-in's ground | The test decides by the power, and holds the delivered site to "from 10 m/s on" as before. The guide says that a story which names a turbine by number shows less where that turbine stands in a wake, and that no real place was looked at for it |
+| 65 | The guide of Phase 5c can name the build of the app | On another ground the twin's site data, and so the build, has another number | The same run | The guide says where to read the number then; the test holds it to the number for the delivered site only |
+| 66 | The reference data "matches the generator" means the generator with seed 42 | On a real ground it is the generator's output for the ground the folder holds | The same run | The test regenerates on the kept ground |
+| 67 | The tests of the view catch a camera that does not step back, and one that stands as near to a wide site as to a narrow one | Neither: no layout of the test needed either | Planted faults: 52 of 55 caught at once | Two layouts and a check that every turbine is in the picture. Each run without its fault first, then with it. The third one that passed was a fault I had planted badly: it left the text the test looks for in place. Planted again properly, it was caught |
+
+### Checked
+
+| What | Result |
+|---|---|
+| The Python tests | 520 pass (472 before), with the workbench of `app/` installed and without it. 48 new, of the tool and the generator, against a stand-in for the service |
+| Of them, the runner's | 175, unchanged. The runner's code is unchanged |
+| The scenarios of the scripts | 232 of 232, unchanged, under gawk and under mawk |
+| The app | 190 tests (188 before), the type check, the preview built, the seventeen pictures and their checks again on the delivered site |
+| The delivered site | Byte for byte the files it had: the generator's output for seed 42 is unchanged, and the tool's way back gives the same bytes |
+| A copy of the repository on the stand-in's ground | All the Python tests and all the twin's tests pass there. The preview was built and its first view looked at |
+| The request, against the real service | The tool's parameters, by the session's web reader on 28 November 2026: a picture of 129 by 129 over exactly the square asked for. The height at 32.215° N, 100.48° W: 779.353 |
+| The template's own lint | Not run, as before |
+| Generators | All seven current |
+| Links | 365 checked, none broken |
+| Planted faults | 55 planted one at a time: 33 in the tool, 13 in the generator and the twin's site data (one of them a change to the delivered site's own formula), 6 in the view, 3 in the tour's caption. 52 made a test fail at once; the three that did not are finding 67 |
+| The by-hand edition | Made by the script and checked in its own folder; its log has the numbers |
+| The archives | The changes archive laid over the fifth issue gives the full archive, file for file and mode for mode. In such a copy the Python tests and the scenarios were run again |
+
+### Not run
+
+The tool against the elevation service. The file that service sends has not been seen, so the reader is proven on other writers' files only. No real place has been looked at in the twin, and no deployment has been made on a real ground: the simulator on the edge, notebooks 01 and 02 and the report read the same files as before, with other numbers in them, and none of that has run. Nothing of this issue has run on a tenant.
+
+### Files
+
+33 files against the fifth issue: 24 changed and 9 new (`docs/18-real-terrain.md`, `simulator/tests/fixtures/terrain/deflate-predictor3.tif`, `simulator/tests/fixtures/terrain/deflate.tif`, `simulator/tests/fixtures/terrain/lzw-predictor3.tif`, `simulator/tests/fixtures/terrain/lzw.tif`, `simulator/tests/fixtures/terrain/plain.tif`, `simulator/tests/fixtures/terrain/whole-numbers.tif`, `simulator/tests/test_real_terrain.py`, `tools/real-terrain.py`). None removed. The repository has 299 files.
+
+| What | Files |
+|---|---|
+| The tool that puts the site on the ground of a real place: the request, the reader of the file, the checks, the way by hand | `tools/real-terrain.py` |
+| The site generator: the same wind farm on a ground it is given; a real ground kept when it runs again; the way back | `simulator/windfarm_sim/sitegen.py` |
+| The twin: whose ground it stands on, in its site data, its type, the list of turbines and the tour's first caption; the view of the whole site worked out from where the turbines stand | `tools/build-twin-assets.py`, `app/overlay/packages/frontend/src/twin/assets/site-data.ts`, `app/overlay/packages/frontend/src/twin/data/site.ts`, `app/overlay/packages/frontend/src/twin/data/tour.ts`, `app/overlay/packages/frontend/src/twin/ui/panels.tsx`, `app/overlay/packages/frontend/src/twin/scene/views.ts` |
+| Generated: the build stamp `4fabf973e4eb` twice, the preview. **The app is deployed again by the apply of the next plan** | `app/overlay/packages/frontend/src/twin/data/build.ts`, `app/overlay/packages/functions/src/build.ts`, `app/preview/windfarm-twin-preview.html` |
+| The script of the by-hand edition: the new guide's one line about the runner; a row of its own that it must not cut; what its log says ran on a tenant | `tools/make-manual-edition.py` |
+| Tests: the tool and the generator against a stand-in for the service, and the files another library wrote for the reader | `simulator/tests/test_real_terrain.py`, `simulator/tests/fixtures/terrain/plain.tif`, `simulator/tests/fixtures/terrain/lzw.tif`, `simulator/tests/fixtures/terrain/deflate.tif`, `simulator/tests/fixtures/terrain/lzw-predictor3.tif`, `simulator/tests/fixtures/terrain/deflate-predictor3.tif`, `simulator/tests/fixtures/terrain/whole-numbers.tif` |
+| Tests that tell the delivered site from another ground, and the tests of the view and the caption | `simulator/tests/test_site_and_model.py`, `simulator/tests/test_phase5.py`, `simulator/tests/test_command_log.py`, `app/test/markers.spec.ts`, `app/test/tour.spec.ts` |
+| Documents | `docs/18-real-terrain.md`, `README.md`, `VERSION`, `app/README.md`, `simulator/README.md`, `docs/03-roadmap.md`, `docs/data-contracts.md`, `docs/14-deployment-guide-phase5c.md`, `docs/validation-log.md` |
+

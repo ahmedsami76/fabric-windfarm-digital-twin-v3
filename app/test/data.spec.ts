@@ -4,8 +4,9 @@ import { describe, expect, it } from 'vitest';
 import type { LiveState } from '../overlay/packages/frontend/src/twin/data/contract';
 import { sampleRequested } from '../overlay/packages/frontend/src/twin/data/provider';
 import { SAMPLE_ALARMS, createSampleProvider } from '../overlay/packages/frontend/src/twin/data/sampleProvider';
-import { ALARM_OIL_TEMP, ALARM_VIBRATION, EARLY_OIL_TEMP, SITE, gearboxWatch, groundAt, powerCurve } from '../overlay/packages/frontend/src/twin/data/site';
-import { gearboxCondition } from '../overlay/packages/frontend/src/twin/data/components';
+import { compass, siteFigures } from '../overlay/packages/frontend/src/twin/data/figures';
+import { ALARM_OIL_TEMP, ALARM_VIBRATION, EARLY_OIL_TEMP, SITE, gearboxWatch, groundAt, installedPart, partNumber, powerCurve, spareStock, sparesFor, sparesSummary } from '../overlay/packages/frontend/src/twin/data/site';
+import { PARTS, gearboxCondition } from '../overlay/packages/frontend/src/twin/data/components';
 import { VERTICAL_SCALE, elevationAt, heightAt } from '../overlay/packages/frontend/src/twin/scene/terrain';
 import { downwind, yawFor } from '../overlay/packages/frontend/src/twin/scene/turbine';
 
@@ -56,6 +57,102 @@ describe('the site data', () => {
     expect(gearboxWatch(ALARM_VIBRATION, 60)).toBe(1);
     expect(gearboxWatch(5.94, 60)).toBe(1); // the highest single reading of a fault of severity 0.2 in the simulator
     expect(gearboxWatch(2.0, ALARM_OIL_TEMP)).toBe(1);
+  });
+});
+
+describe('the parts of a turbine', () => {
+  const components = readCsv(`${here}../../data/reference/components.csv`);
+  const spares = readCsv(`${here}../../data/reference/spare_parts.csv`);
+
+  it('are those of the reference data: every component of every turbine, with its maker, part number and serial number', () => {
+    expect(components.length).toBe(SITE.turbines.length * PARTS.length);
+    for (const row of components) {
+      expect(installedPart(row.turbineId, row.componentCode), row.componentId).toEqual({ maker: row.manufacturer, model: row.model, serial: row.serialNumber });
+    }
+    for (const turbine of SITE.turbines) {
+      expect(Object.keys(SITE.components[turbine.id]).sort(), turbine.id).toEqual(PARTS.map((p) => p.key).sort());
+    }
+    // A serial number names one component: two turbines never share one.
+    expect(new Set(components.map((c) => c.serialNumber)).size).toBe(components.length);
+  });
+
+  it('carry on their label the part number and the serial number, and nothing for a part the data does not have', () => {
+    const gearbox = components.find((c) => c.componentId === 'WT-07-GBX')!;
+    expect(partNumber('WT-07', 'GBX')).toBe(`${gearbox.model} · S/N ${gearbox.serialNumber}`);
+    expect(partNumber('WT-07', 'XYZ')).toBe('');
+    expect(partNumber('WT-99', 'GBX')).toBe('');
+    expect(installedPart('WT-99', 'GBX')).toBeNull();
+    for (const turbine of SITE.turbines) for (const part of PARTS) expect(partNumber(turbine.id, part.key), `${turbine.id} ${part.key}`).toMatch(/^\S+ · S\/N [A-Z]{3}\d+$/);
+  });
+
+  it('have the spare parts of the stores by kind of component, with the stock and the time to get one', () => {
+    expect(Object.values(SITE.spares).flat().length).toBe(spares.length);
+    for (const row of spares) {
+      const spare = sparesFor(row.componentCode).find((s) => s.id === row.partId);
+      expect(spare, row.partId).toEqual({ id: row.partId, name: row.description, onHand: Number(row.quantityOnHand), leadDays: Number(row.leadTimeDays) });
+    }
+    // Every kind the stores list is a kind the turbines have; a kind they list nothing for has an empty list.
+    for (const code of Object.keys(SITE.spares)) expect(PARTS.map((p) => p.key) as string[], code).toContain(code);
+    expect(sparesFor('TWR')).toEqual([]);
+    expect(sparesFor('XYZ')).toEqual([]);
+  });
+
+  it('say of a spare part what a planner asks first: is one there, and how long does one take', () => {
+    expect(spareStock({ id: 'SP-GBX-FLT-10', name: 'Gearbox oil filter element 10 micron', onHand: 14, leadDays: 3 })).toBe('14 on hand · 3 d to get');
+    expect(spareStock({ id: 'SP-GBX-UNIT', name: 'Gearbox, complete exchange unit', onHand: 0, leadDays: 140 })).toBe('none on hand · 140 d to get');
+    const gearbox = sparesFor('GBX');
+    const out = gearbox.filter((s) => s.onHand === 0).length;
+    expect(out).toBeGreaterThan(0);
+    expect(sparesSummary(gearbox)).toBe(`${gearbox.length} spare parts listed, ${out} not on hand`);
+    expect(sparesSummary(sparesFor('GEN'))).toBe(`${sparesFor('GEN').length} spare parts listed, all on hand`);
+    expect(sparesSummary([gearbox[0]])).toMatch(/^1 spare part listed/);
+  });
+
+  it('are shown where a turbine is opened: on the label of each component and in the list of the panel', () => {
+    const twin = `${here}../overlay/packages/frontend/src/twin/`;
+    const engine = readFileSync(`${twin}scene/SceneEngine.ts`, 'utf8');
+    expect(engine).toContain('number.textContent = partNumber(turbineId, part.key);');
+    const panels = readFileSync(`${twin}ui/panels.tsx`, 'utf8');
+    expect(panels).toContain('installedPart(turbineId, c.key)');
+    expect(panels).toContain('{installed.model} · S/N {installed.serial}');
+    expect(panels).toContain('Made by {installed.maker}.');
+    expect(panels).toContain('sparesSummary(spares)');
+    expect(panels).toContain('{s.id} · {spareStock(s)}');
+    // The label in the scene and the line in the panel write the numbers the same way.
+    expect(partNumber('WT-07', 'GBX')).toBe(`${installedPart('WT-07', 'GBX')!.model} · S/N ${installedPart('WT-07', 'GBX')!.serial}`);
+  });
+});
+
+describe('the figures of the site', () => {
+  it('are the power, the turbines that deliver, the wind and the limits of one set of values', async () => {
+    const state = await createSampleProvider(() => Date.UTC(2026, 10, 21, 18, 0, 0)).getLiveState();
+    const figures = siteFigures(state);
+    expect(figures.reporting).toBe(12);
+    expect(figures.producing).toBe(state.turbines.filter((t) => t.activePower > 1).length);
+    expect(figures.powerMw).toBeCloseTo(state.turbines.reduce((sum, t) => sum + t.activePower, 0) / 1000, 9);
+    expect(figures.wind).toEqual(state.weather);
+    expect(figures.limited).toBe(0);
+    // Without the met mast: the average over the turbines. Without the command log: no count of limits, not a zero.
+    const bare = siteFigures({ ...state, weather: null, commands: null });
+    expect(bare.wind!.windSpeed).toBeCloseTo(state.turbines.reduce((sum, t) => sum + t.windSpeed, 0) / 12, 9);
+    expect(bare.limited).toBeNull();
+    expect(siteFigures(null)).toEqual({ producing: 0, powerMw: 0, wind: null, reporting: 0, limited: null });
+    expect(siteFigures({ ...state, turbines: [], weather: null }).wind).toBeNull();
+  });
+
+  it('count a turbine once that several limits hold, and only limits that are in force', async () => {
+    const state = await createSampleProvider(() => Date.UTC(2026, 10, 21, 18, 0, 0)).getLiveState();
+    const command = (turbineId: string, status: string, name = 'curtail') => ({ requestId: `${turbineId}-${status}`, turbineId, command: name, status, at: '', requestedBy: '', origin: 'cloud' as const, limitKw: 1260, percent: 30, endsAt: '', confirmedAt: '', evidence: '', endedAt: '', endedBy: '', error: '' });
+    const commands = [command('WT-03', 'in force'), { ...command('WT-03', 'in force'), requestId: 'again' }, command('WT-04', 'ended'), command('WT-05', 'in force', 'stop'), command('WT-06', 'in force')];
+    expect(siteFigures({ ...state, commands }).limited).toBe(2);
+  });
+
+  it('name a direction by the point of the compass it is nearest to', () => {
+    expect([0, 22.5, 45, 90, 180, 202.5, 270, 337.5, 360].map(compass)).toEqual(['N', 'NNE', 'NE', 'E', 'S', 'SSW', 'W', 'NNW', 'N']);
+    expect(compass(-90)).toBe('W');
+    expect(compass(11)).toBe('N');
+    expect(compass(12)).toBe('NNE');
+    expect(compass(725)).toBe('N');
   });
 });
 

@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 
+from windfarm_sim import sitegen
 from windfarm_sim.engine import CONTROL_COMMANDS, EDGE_ASSET_ID, SIM_COMMANDS
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -262,8 +263,12 @@ def test_the_python_copy_of_the_rules_says_what_the_function_says():
 def test_the_guide_names_what_the_repository_holds():
     guide = (ROOT / "docs" / "14-deployment-guide-phase5c.md").read_text(encoding="utf-8")
     # The build of the app the guide tells the reader to look for is the one in the repository.
+    # The number belongs to the site the repository is delivered with. On the ground of a real place the twin's site data,
+    # and so the build, is another; the guide says where to read it then.
     stamp = re.search(r"FUNCTIONS_BUILD = '([0-9a-f]{12})'", (ROOT / "app" / "overlay" / "packages" / "functions" / "src" / "build.ts").read_text()).group(1)
-    assert f"The three `build` lines read `{stamp}`" in guide
+    if sitegen.kept_terrain(ROOT / "data" / "reference") is None:
+        assert f"The three `build` lines read `{stamp}`" in guide
+    assert "on a ground from `tools/real-terrain.py` the build has another number" in guide
     # The version, the topic and the names of the table and the function.
     version = re.search(r'__version__ = "([^"]+)"', (ROOT / "simulator" / "windfarm_sim" / "__init__.py").read_text()).group(1)
     assert f"simulator {version}" in guide and f'SIM_IMAGE="windfarm-simulator:{version}"' in guide

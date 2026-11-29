@@ -92,7 +92,7 @@ PYTHONPATH=simulator python -m windfarm_sim.generate --site data/reference/site.
   --out data/samples/sample_events.json --truth data/samples/sample_ground_truth.jsonl
 ```
 
-A different `--seed` for `sitegen` gives a different site layout and terrain. Rebuild the simulator image, sync the reference data and run notebooks 01 and 02 afterwards, so that the edge and the Lakehouse describe the same site. `--drivetrain-warranty-end 2027-12-31` moves the end of the gearbox warranty, for demonstrations after the original date.
+A different `--seed` for `sitegen` gives a different site layout and terrain, and `python3 tools/real-terrain.py` puts the site on the ground of a real place ([../docs/18-real-terrain.md](../docs/18-real-terrain.md)); `sitegen` keeps such a ground when it is run again over the folder, and `--terrain invented` goes back. Rebuild the simulator image, sync the reference data and run notebooks 01 and 02 afterwards, so that the edge and the Lakehouse describe the same site. `--drivetrain-warranty-end 2027-12-31` moves the end of the gearbox warranty, for demonstrations after the original date.
 
 ## The history generator
 

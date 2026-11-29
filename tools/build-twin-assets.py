@@ -4,9 +4,9 @@
     python3 tools/build-twin-assets.py           write the file
     python3 tools/build-twin-assets.py --check   exit 1 if the file is not current
 
-Source, and the only place to change anything: data/reference/site.json, terrain/heightmap.json and
-gis/roads.geojson. The app never reads those files itself; it bundles the generated module, which holds
-the data as one line of JSON text. (A module, not a .json file, so that the app needs no compiler
+Source, and the only place to change anything: data/reference/site.json, terrain/heightmap.json,
+gis/roads.geojson, and for the parts of a turbine components.csv and spare_parts.csv. The app never reads
+those files itself; it bundles the generated module, which holds the data as one line of JSON text. (A module, not a .json file, so that the app needs no compiler
 setting for JSON imports.)
 
 Coordinates in the output are metres in the site's local frame: x to the east, y to the north, origin at
@@ -15,6 +15,7 @@ to east, which is the layout of the heightmap.
 """
 from __future__ import annotations
 
+import csv
 import importlib.util
 import json
 import sys
@@ -44,6 +45,34 @@ def sample(heights: list[list[float]], size_m: float, x: float, y: float) -> flo
     top = heights[r0][c0] * (1 - fc) + heights[r0][c0 + 1] * fc
     bottom = heights[r0 + 1][c0] * (1 - fc) + heights[r0 + 1][c0 + 1] * fc
     return top * (1 - fr) + bottom * fr
+
+
+def parts(turbine_ids: list[str]) -> tuple[dict, dict]:
+    """What is installed in each turbine, and what the stores hold for each kind of component.
+
+    From ref_components and ref_spare_parts as the Lakehouse has them: a part named on the twin's labels is a part the
+    data agent and the ontology know by the same number. The stock is the reference data's figure, not a live one."""
+    with (REF / "components.csv").open(encoding="utf-8", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    installed: dict = {turbine: {} for turbine in turbine_ids}
+    for row in rows:
+        if row["turbineId"] not in installed:
+            raise SystemExit(f"components.csv: {row['componentId']} belongs to {row['turbineId']}, which the site does not have")
+        installed[row["turbineId"]][row["componentCode"]] = {
+            "maker": row["manufacturer"], "model": row["model"], "serial": row["serialNumber"]}
+    kinds = {code for of_turbine in installed.values() for code in of_turbine}
+    for turbine, of_turbine in installed.items():
+        if set(of_turbine) != kinds:
+            raise SystemExit(f"components.csv: {turbine} lacks {sorted(kinds - set(of_turbine))}")
+    with (REF / "spare_parts.csv").open(encoding="utf-8", newline="") as handle:
+        spares: dict = {}
+        for row in csv.DictReader(handle):
+            if row["componentCode"] not in kinds:
+                raise SystemExit(f"spare_parts.csv: {row['partId']} is for {row['componentCode']}, which no turbine has")
+            spares.setdefault(row["componentCode"], []).append({
+                "id": row["partId"], "name": row["description"], "onHand": int(row["quantityOnHand"]),
+                "leadDays": int(row["leadTimeDays"])})
+    return installed, spares
 
 
 def build() -> dict:
@@ -92,6 +121,7 @@ def build() -> dict:
         road_lines.append({"id": p["id"], "type": p["roadType"], "points": points})
 
     model = site["turbineModel"]
+    installed, spares = parts([t["id"] for t in turbines])
     return {
         "site": {"id": site["siteId"], "name": site["siteName"], "operator": site["operator"],
                  "capacityMw": site["capacityMw"], "timezone": site["timezone"],
@@ -107,10 +137,16 @@ def build() -> dict:
                          "cutInWindSpeed": model["cutInWindSpeed"], "ratedWindSpeed": model["ratedWindSpeed"],
                          "cutOutWindSpeed": model["cutOutWindSpeed"], "ratedRotorRpm": model["ratedRotorRpm"]},
         "turbines": turbines,
+        # The part number and the serial number of every component of every turbine, and the spare parts for each kind.
+        "components": installed,
+        "spares": spares,
         "infrastructure": infrastructure,
         "roads": road_lines,
+        # `source` is who the heights are from when the ground is a real place's (tools/real-terrain.py), and null for the
+        # invented ground. The page says so where it describes the site, and gives the credit.
         "terrain": {"grid": terrain["grid"], "sizeM": size_m,
                     "minElevationM": terrain["minElevationM"], "maxElevationM": terrain["maxElevationM"],
+                    "source": (terrain.get("source") or {}).get("name"), "credit": (terrain.get("source") or {}).get("credit"),
                     "elevationsDm": [[round(v * 10) for v in row] for row in heights]},
     }
 

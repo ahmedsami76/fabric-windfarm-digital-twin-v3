@@ -59,6 +59,8 @@ browser: React + Three.js              Fabric app: functions (TypeScript)       
 | Nacelle amber | A gearbox reading past 4.0 mm/s of vibration or 72 °C of oil temperature: the early warning the operations agent of Phase 3 watches. Also a single reading above the controller's own limits (5.5 mm/s, 78 °C) for which the controller has raised no alarm: it compares a short average with its limit and, for vibration, waits 15 seconds |
 | Nacelle red | The turbine controller has a warning or critical alarm on the gearbox, and the alarm list shows it. Red never comes from a reading alone, so the picture cannot contradict the alarm list |
 | White strokes in the air | The wind at the met mast: direction, and longer and faster with more wind |
+| A turbine's label, near | Its name and its power, or what it is doing when it delivers none |
+| A turbine's label, from far away: a marker | From about 2.4 km on, which includes the view of the whole site, the label keeps its size and is filled with the colour of the state. A turbine that is not running freely says so in a word (`limited`, `derated`, `fault`, `stopped`, `high wind`, `idle`, `paused`, `maintenance`, `no data`); one that runs freely says nothing. A ring around the marker is the gearbox: amber for the early warning, red for an alarm. See [Markers](#markers) |
 | A blue card under a turbine's power | Something holds the turbine below its rated power. With the command log of Phase 5c the card says who asked for the limit, since when, until when, and what the telemetry shows of it: "Confirmed by the telemetry" only when a reading changed after the command, and for a turbine that already read at or below the limit, that the telemetry cannot show that it followed. Who asked is the sender's own text; for a command of the operations agent the card adds where the approval is recorded, in Teams and in the agent's activity, and never that there was one. A dashed grey card, **Limit in the last reading**, means that a limit's time is over and no reading has arrived since. Amber: the turbine controller holds it down by itself, on an alarm. Grey: a limit is set and nothing says who asked |
 | **Below possible** in the top bar | How much of the possible power the site does not deliver, in percent, in megawatts and in dollars an hour. See [Possible power](#possible-power) |
 | **Possible in this wind**, under a turbine's power | The same for one turbine: the possible power, then `delivered … MW`, what is missing in megawatts, percent and dollars an hour, and the reason when there is one: limited by a command, held down by the controller, stopped, or below its power curve. The line ends `5 min averages`: both of its figures are averages, while the large figure above it is the newest reading |
@@ -81,6 +83,48 @@ The picture is of the preview, on its simulated values.
 - **Not on the Lakehouse route.** There a new reading of a turbine arrives every few minutes, and five minutes hold one or two. The page then says that the figure needs the live route.
 
 `data/performance.ts` is the calculation, and `test/performance.spec.ts` its tests: the curve against `data/reference/power_curve.csv` row by row, the price against `site.json`, and the window of readings.
+
+## The ground
+
+The ground is the site's heightmap, 129 by 129 heights over six kilometres, drawn two and a half times as high as it is. As delivered it is an invented ridge. `python3 tools/real-terrain.py` puts the site on the ground of a real place ([../docs/18-real-terrain.md](../docs/18-real-terrain.md)); the twin's site data is built again by that tool, the list of turbines then names whose heights they are, and the tour says in its first caption that the wind farm on them is invented. The view of the whole site is worked out from where the turbines stand (`twin/scene/views.ts`): from the south-west and from above, aimed at their middle, and far enough that every label is a marker. For the delivered site that is the view it always had.
+
+## Markers
+
+Near a turbine, its label is small: the name and the power. That label used to shrink with the distance, and in the view of the whole site twelve of them were a row of specks. Since version 3.0.5 a label further than about 2.4 km from the camera is a marker (`twin/data/markers.ts`): it keeps its size, takes the colour of the turbine's state as its fill, drops the power, and adds one word for a turbine that is not running freely. The colour is never alone: the word says the same. The list of turbines on the left still has every turbine's power.
+
+The change happens 200 m either side of that distance, further out on the way out and nearer on the way in, so a label does not flip while the camera drifts. The label of a selected turbine is always the near one: the camera stands about 800 m from it.
+
+## The guided tour
+
+**Tour**, at the right of the top bar, walks through the twin by itself: nine stops in a little under two minutes, each with a caption at the foot of the page that says what is on the screen, in the figures of that moment.
+
+| Stop | The page shows | The caption says |
+|---|---|---|
+| 1 | The whole site | How many turbines of what size, and where the values come from: the Eventhouse, the Lakehouse's copy, or sample values |
+| 2 | The top bar, outlined | The power, the turbines that deliver, the wind, and what is below possible in percent and in dollars an hour |
+| 3 | The list of turbines, outlined | What the markers mean, and what they say right now |
+| 4 | One turbine, with its panel | Why the tour stops at this one, and what it is doing |
+| 5 | That turbine taken apart | The components, their values and their part numbers |
+| 6 | One component of it, marked, with its line in the panel opened | Maker, part number, serial number, its values, and the spare parts of the stores |
+| 7 | The whole site, the alarms outlined | The active alarms and the command log |
+| 8 | The chat, opened | What a question goes to. **The tour asks nothing** |
+| 9 | The whole site | That the scene is yours again |
+
+The turbine of stops 4 to 6 is the one with the most to tell when the tour starts: one with a gearbox alarm; else one with any alarm or stopped by a fault; else one whose gearbox is past the early warning; else one that a command or its controller holds down; else the one that delivers the most. The component of stop 6 is the one in the worst condition, and the gearbox when nothing is wrong.
+
+**The way through it.**
+
+| To | Do |
+|---|---|
+| Go on, go back | **Next** and **Back**, or the right and left arrow keys, or Page Down and Page Up, which is what a presenter's clicker sends |
+| Hold the tour at a stop | **Wait**, or the space bar. **Go on** returns the camera to the stop and starts its time again |
+| Take over | Drag the scene, turn the wheel, select a turbine, open the chat: the tour waits at once, and what you chose stays on the screen |
+| Have it start again after the last stop | **Repeat**. For a screen that nobody attends |
+| End it | **End**, **End tour** in the top bar, or Esc. What is on the screen stays; the chat goes back to how it was |
+
+`?tour` in the address starts a tour with the first values, and `?tour=loop` starts one that repeats; with `?sample` in front (`?sample&tour=loop`) the same on sample values. Not tried on a tenant: whether the address keeps these words through the sign-in. The button does not need them.
+
+**What a tour does not do.** It sends no question to the data agent, starts no fault and sends no command; a test reads the code for that (`app/test/tour.spec.ts`). It selects one turbine, and the panel of a selected turbine reads that turbine's trend, as it does for a click. So a tour that repeats for hours asks Fabric for what the open page asks anyway, the live values every five seconds, plus one trend a round.
 
 ## The exploded view
 
@@ -105,7 +149,9 @@ The eleven are the component types of the reference data (`ref_components`), und
 - **Green**: no alarm on the component. **Amber**: a value past a level worth watching. **Red**: a warning or critical alarm of the turbine controller is active on it (`ActiveAlarms()`), or the gearbox is at the level of its first alarm. Alarms of severity `info`, such as a cable untwist, mark nothing.
 - An alarm belongs to a component by the component name it carries, which is the `component` column of the alarm catalogue. Alarms of the controller, the grid and SCADA belong to none.
 - The 6° of the yaw error is the twin's own level. The controller has no alarm on the yaw error.
-- The label shows the first two values. The list in the turbine panel shows all of them and the codes of the active alarms.
+- The label shows the first two values and, under them, the part number and the serial number of the component that is installed in this turbine, for example `FD-3P-97 · S/N GBX94214382`. The list in the turbine panel shows all values and the codes of the active alarms, and the same two numbers.
+- Selecting that line of numbers in the list opens it: who made the part, and the spare parts the stores list for that kind of component, each with how many are on hand and how many days a new one takes. An amber `!` after the numbers says that the stores are out of one of them. For the gearbox that is the complete exchange unit: none on hand, 140 days.
+- Part numbers and spare parts are the reference data the app was built with (`data/reference/components.csv` and `spare_parts.csv`, the tables `ref_components` and `ref_spare_parts` of the Lakehouse), so a number on the page is one the data agent knows. The stock is the figure of that file, not a count of today: the app does not read the stores.
 - Pointing at a part marks its row in the list, and pointing at a row marks the part.
 - The speech bubble at the end of a row sends a question about that component to the data agent, for example `What stops and work orders has the gearbox of WT-07 had?`.
 

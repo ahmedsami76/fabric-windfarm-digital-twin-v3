@@ -7,6 +7,7 @@
 | `fabric-windfarm-digital-twin`, archive `fabric-windfarm-digital-twin-v1.zip` | Every phase, deployed by hand from the guides. Built and run on a tenant between 19 and 25 November 2026 | Sealed on 25 November 2026 |
 | `fabric-windfarm-digital-twin-auto`, archive `fabric-windfarm-digital-twin-auto-24.zip` (its twenty-fourth issue) | The same, with the deployment runner `tools/deploy.py`. Built between 25 and 27 November 2026 and used for one whole deployment on a tenant | Sealed on 27 November 2026 |
 | `fabric-windfarm-digital-twin-v3` | This one. It starts from the twenty-fourth issue of the second, file for file, and from there on has a history of its own | In work |
+| `fabric-windfarm-digital-twin-v3-manual` | This repository without the runner, for deploying by hand from the guides. Made from every version of this one, from 3.0.4 on, by a script of this repository | Not developed apart |
 
 To change something in a sealed repository, work in a folder of that repository. A deployment made with it stays with it: its settings, its checkpoint and its clean-up are that repository's.
 

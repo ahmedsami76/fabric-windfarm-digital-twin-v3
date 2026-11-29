@@ -13,7 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import from_cloud, run
+from conftest import SITE_FILE, from_cloud, run
+from windfarm_sim import sitegen
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -432,13 +433,18 @@ def _gearbox(sim, tid, seconds):
 def test_a_curtailment_relieves_a_gearbox_that_runs_rough(make_sim, wind, capsys):
     """The story of Phase 5b in the simulator: a small fault held on WT-03, then the command the agent proposes.
     The curtailment has to show in the symptom, or approving it would change nothing a person can see."""
-    bites = wind >= 10.0  # below that the turbine delivers less than the limit of 1260 kW anyway
     sim = make_sim(wind=wind)
     run(sim, 300)
     assert sim.handle_command({"command": "inject", "turbine": "WT-03", "kind": "gearbox_degradation", "severity": 0.2, "hold": True}, channel="sim")["ok"]
     run(sim, 900)
     before = _gearbox(sim, "WT-03", 300)
     assert before[3] == "RUNNING" and before[0] > 4.0, before
+    # The limit of 1260 kW bites when the turbine delivers well over it. On the site the repository is delivered with that
+    # is from a site wind of 10 m/s on, which is what the rehearsal's guide tells the presenter. On the ground of a real
+    # place WT-03 stands elsewhere and gets another share of the wind, so there the power decides, not the wind.
+    bites = before[2] > 1.3 * 0.30 * 4200
+    if sitegen.kept_terrain(SITE_FILE.parent) is None:
+        assert bites == (wind >= 10.0), before
     warning = sim.turbines["WT-03"].alarms["GBX-OIL-TEMP-HIGH"]
     warned = warning.active
     assert sim.handle_command(edge.from_parameters("curtail", "WT-03", percent=30, duration="60m", now=at(sim)), channel="control")["ok"]
@@ -448,7 +454,8 @@ def test_a_curtailment_relieves_a_gearbox_that_runs_rough(make_sim, wind, capsys
         print(f"\n   wind {wind}: before {before[0]:.2f} mm/s, {before[1]:.1f} degC, {before[2]:.0f} kW; curtailed {after[0]:.2f} mm/s, {after[1]:.1f} degC, {after[2]:.0f} kW, {after[3]}")
     assert after[3] == "CURTAILED" and after[2] <= 0.30 * 4200 + 30
     if not bites:
-        assert before[2] < 0.30 * 4200 and remediation.cost_per_hour(before[2]) == 0  # nothing to lose, little to gain
+        if before[2] < 0.30 * 4200:
+            assert remediation.cost_per_hour(before[2]) == 0  # nothing to lose, little to gain
         return
     assert remediation.cost_per_hour(before[2]) > 15
     assert after[0] < before[0] - 0.1, (before, after)       # less vibration

@@ -136,6 +136,63 @@
   50% { opacity: 0.25; }
 }
 
+/* From far away a turbine's label is a marker: it keeps its size, is filled with the colour of the state,
+   and carries a word for a turbine that is not running freely (data/markers.ts). */
+.twin-label em {
+  display: none;
+  font-style: normal;
+}
+.twin-label[data-far='true'] {
+  gap: 5px;
+  padding: 3px 9px;
+  border: 1px solid rgba(8, 14, 20, 0.55);
+  border-radius: 999px;
+  background: var(--state);
+  color: #0b141c;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
+  backdrop-filter: none;
+}
+.twin-label[data-far='true'] b {
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+.twin-label[data-far='true'] span {
+  display: none;
+}
+.twin-label[data-far='true'] em {
+  display: inline;
+  font-size: 12px;
+  font-weight: 600;
+  color: inherit;
+}
+/* A turbine that sends nothing is dark grey, and dark letters would not read on it. */
+.twin-label[data-far='true'][data-state='UNKNOWN'] {
+  color: var(--ink);
+}
+.twin-label[data-far='true'] em:empty {
+  display: none;
+}
+.twin-label[data-far='true'].selected {
+  border-color: #fff;
+  background: var(--state);
+  outline: 2px solid #fff;
+  outline-offset: 1px;
+}
+/* The gearbox, which the state does not show: an amber ring from the early warning on, a red one with an alarm.
+   A dark line parts the ring from the marker, so that a red ring shows on a red marker too. */
+.twin-label[data-far='true'][data-gearbox='watch'] {
+  box-shadow: 0 0 0 2px #0b141c, 0 0 0 5px var(--warn), 0 1px 6px rgba(0, 0, 0, 0.45);
+}
+.twin-label[data-far='true'][data-gearbox='alarm'] {
+  box-shadow: 0 0 0 2px #0b141c, 0 0 0 5px var(--bad), 0 1px 6px rgba(0, 0, 0, 0.45);
+}
+.twin-label[data-far='true'].has-alarm::after {
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid #0b141c;
+}
+
 /* Labels of the components of an opened turbine, each with a line to its part */
 .twin-labels.parts-open .twin-label {
   opacity: 0;
@@ -199,6 +256,13 @@
   font-size: 11px;
   color: #c3d0db;
 }
+/* The part number and the serial number of the component, from the reference data. */
+.twin-part small {
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  color: #8fa1b1;
+  font-variant-numeric: tabular-nums;
+}
 .twin-part[data-level='1'] { --level: var(--warn); }
 .twin-part[data-level='2'] { --level: var(--bad); }
 .twin-part[data-level='1'] span,
@@ -240,6 +304,8 @@
   color: var(--ink);
 }
 
+/* The top bar keeps to one line on a narrow window: no figure breaks in two. What gives way is the name of the
+   site and the detail under "Below possible", which are cut short with three dots. */
 .twin-top {
   top: 12px;
   left: 12px;
@@ -247,11 +313,21 @@
   height: 64px;
   display: flex;
   align-items: center;
-  gap: 26px;
+  gap: 20px;
   padding: 0 14px 0 18px;
 }
-.twin-title b {
+.twin-title {
+  flex: 0 1 auto;
+  min-width: 90px;
+}
+.twin-title b,
+.twin-title span {
   display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.twin-title b {
   font-size: 15.5px;
   font-weight: 600;
 }
@@ -260,6 +336,7 @@
   color: var(--muted);
 }
 .twin-kpi {
+  flex: none;
   display: grid;
   grid-template-columns: auto auto;
   column-gap: 8px;
@@ -270,12 +347,33 @@
   font-size: 10.5px;
   letter-spacing: 0.05em;
   text-transform: uppercase;
+  white-space: nowrap;
   color: var(--muted);
 }
 .twin-kpi > b {
   font-size: 22px;
   font-weight: 600;
   line-height: 1.1;
+  white-space: nowrap;
+}
+.twin-possible-kpi {
+  flex: 0 1 auto;
+  min-width: 96px;
+  grid-template-columns: auto minmax(0, 1fr);
+}
+.twin-kpi.twin-possible-kpi em {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.twin-top-buttons {
+  flex: none;
+  display: flex;
+  gap: 8px;
+}
+.twin-badge {
+  flex: none;
 }
 .twin-kpi > b.limit {
   color: var(--limit);
@@ -590,6 +688,49 @@
 .twin-parts li.level2 { --level: var(--bad); }
 .twin-parts li.hot {
   background: rgba(255, 255, 255, 0.09);
+}
+/* The installed part by its numbers. Opened: who made it, and the spare parts the stores list for its kind. */
+.twin-partinfo {
+  margin-top: 1px;
+  font-size: 10.5px;
+  color: #8fa1b1;
+}
+.twin-partinfo summary {
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.twin-partinfo summary:hover {
+  color: var(--ink);
+}
+.twin-partinfo summary i {
+  margin-left: 6px;
+  font-style: normal;
+  font-weight: 700;
+  color: var(--warn);
+}
+.twin-partinfo p {
+  margin: 3px 0 2px;
+  color: #b9c7d3;
+}
+.twin-parts .twin-partinfo li {
+  display: block;
+  padding: 1px 0 2px;
+  border: 0;
+  border-radius: 0;
+}
+.twin-partinfo li div {
+  font-size: 11px;
+  color: #cfd9e1;
+}
+.twin-partinfo li small {
+  display: block;
+  font-size: 10.5px;
+  color: #8fa1b1;
+}
+.twin-partinfo li.none small {
+  color: var(--warn);
 }
 .twin-parts .dot {
   width: 9px;
@@ -1024,12 +1165,118 @@
   overflow-wrap: anywhere;
 }
 
+@media (max-width: 1500px) {
+  .twin-kpi .meter {
+    display: none;
+  }
+}
 @media (max-width: 1100px) {
-  .twin-kpi .meter,
   .twin-title span {
     display: none;
   }
   .twin-top {
-    gap: 16px;
+    gap: 14px;
+  }
+}
+
+/* The guided tour: a caption at the foot of the scene, with what is on the screen and the way on. It lies over
+   the ground in front of the camera, where the picture has the least to show: under the top bar it covered the
+   hub of the turbine the tour had stopped at. It is centred in what the panels at the foot leave free: the alarms
+   on its left; on its right the button of the chat, the chat itself, and beside those the panel of a turbine. */
+.twin-tour {
+  left: 364px;
+  right: 176px;
+  bottom: 12px;
+  max-width: 660px;
+  margin: 0 auto;
+  padding: 11px 16px 10px;
+}
+.twin-root.chat-open .twin-tour {
+  right: 396px;
+}
+.twin-root.has-selection .twin-tour {
+  right: 516px;
+}
+.twin-root.has-selection.chat-open .twin-tour {
+  right: 736px;
+}
+.twin-tour header {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.twin-tour header span {
+  flex: none;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.twin-tour header b {
+  font-size: 15.5px;
+  font-weight: 600;
+}
+.twin-tour p {
+  margin: 5px 0 9px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: #dfe8ee;
+}
+.twin-tour footer {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.twin-tour .twin-button {
+  height: 26px;
+  padding: 0 11px;
+  font-size: 12px;
+}
+.twin-button.on {
+  border-color: rgba(53, 199, 176, 0.75);
+  color: var(--accent);
+}
+.twin-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+/* The time of the stop: a line that fills while the stop lasts and stands still while the tour waits */
+.twin-tour .time {
+  flex: 1;
+  height: 3px;
+  margin: 0 5px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.13);
+  overflow: hidden;
+}
+.twin-tour .time i {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: var(--accent);
+  animation: twin-tour-time linear forwards;
+}
+.twin-tour.paused .time i {
+  animation-play-state: paused;
+  background: var(--muted);
+}
+@keyframes twin-tour-time {
+  to { width: 100%; }
+}
+/* The panel a stop is about */
+.twin-root[data-tour-focus='top'] .twin-top,
+.twin-root[data-tour-focus='fleet'] .twin-fleet,
+.twin-root[data-tour-focus='turbine'] .twin-turbine,
+.twin-root[data-tour-focus='alarms'] .twin-alarmfeed,
+.twin-root[data-tour-focus='chat'] .twin-chat {
+  border-color: rgba(53, 199, 176, 0.9);
+  box-shadow: 0 0 0 2px rgba(53, 199, 176, 0.55), 0 10px 30px rgba(0, 0, 0, 0.28);
+}
+/* A narrow window has no room beside the alarms: the caption lies above them, across the page. */
+@media (max-width: 1100px) {
+  .twin-root .twin-tour {
+    left: 12px;
+    right: 12px;
+    bottom: 196px;
   }
 }

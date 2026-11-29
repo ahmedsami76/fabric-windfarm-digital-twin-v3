@@ -8,6 +8,12 @@ contracts and the alarm and power-curve tables. Work orders and everything else
 that has a date are part of the operating history (``history.py``). Commit the output so the
 simulator, the Lakehouse and the 3D app all describe the same site. A different
 seed gives a different site.
+
+The ground can also be a real one. ``tools/real-terrain.py`` fetches the heights of a
+real place and calls ``generate`` with them: the same layout rules then put the same
+invented wind farm on that ground, and every file that names a position or a height
+follows. The heightmap of such a site carries a ``source``, and this generator keeps a
+real ground when it is run again over the same folder; ``--terrain invented`` goes back.
 """
 from __future__ import annotations
 
@@ -83,6 +89,44 @@ def _value_noise(seed: int, x: float, y: float) -> float:
     return (a + (b - a) * sx) * (1 - sy) + (c + (d - c) * sx) * sy
 
 
+def grid_elevation(rows: list[list[float]], size_m: float = TERRAIN_SIZE_M):
+    """Return elevation(x, y) for a grid of heights: rows south to north, columns west to east, covering a square
+    of ``size_m`` about the origin. Between the points of the grid it is the plane through the four around, and
+    outside the square the height of the nearest edge."""
+    n = len(rows)
+    half, spacing = size_m / 2, size_m / (n - 1)
+
+    def elevation(x: float, y: float) -> float:
+        c = min(max((x + half) / spacing, 0.0), n - 1.0)
+        r = min(max((y + half) / spacing, 0.0), n - 1.0)
+        c0, r0 = min(int(c), n - 2), min(int(r), n - 2)
+        fc, fr = c - c0, r - r0
+        low = rows[r0][c0] + (rows[r0][c0 + 1] - rows[r0][c0]) * fc
+        high = rows[r0 + 1][c0] + (rows[r0 + 1][c0 + 1] - rows[r0 + 1][c0]) * fc
+        return low + (high - low) * fr
+
+    return elevation
+
+
+def check_terrain(terrain: dict) -> None:
+    """Refuse a real ground this generator cannot build the site on. It says why; it does not repair."""
+    rows = terrain.get("elevationsM")
+    if not isinstance(rows, list) or len(rows) != GRID or any(not isinstance(row, list) or len(row) != GRID for row in rows):
+        raise ValueError(f"the ground must be {GRID} rows of {GRID} heights")
+    flat = [v for row in rows for v in row]
+    if any(not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v) for v in flat):
+        raise ValueError("the ground has a height that is not a number")
+    if min(flat) < -500.0 or max(flat) > 9000.0:
+        raise ValueError(f"the ground has heights from {min(flat):.0f} to {max(flat):.0f} m: that is not the Earth's surface in metres")
+    for key in ("originLatitude", "originLongitude"):
+        if not isinstance(terrain.get(key), (int, float)) or isinstance(terrain.get(key), bool):
+            raise ValueError(f"the ground has no {key}")
+    if not -90.0 < terrain["originLatitude"] < 90.0 or not -180.0 <= terrain["originLongitude"] <= 180.0:
+        raise ValueError("the ground's origin is not a latitude and a longitude")
+    if not isinstance(terrain.get("source"), dict) or not terrain["source"].get("name"):
+        raise ValueError("the ground does not say where its heights are from")
+
+
 def make_elevation(seed: int):
     """Return elevation(x, y) in metres for local coordinates in metres."""
     rng = random.Random(seed)
@@ -107,9 +151,9 @@ def make_elevation(seed: int):
 
 
 # --------------------------------------------------------------------------- #
-def _to_latlon(x: float, y: float) -> tuple[float, float]:
-    lat = ORIGIN_LAT + y / 111_320.0
-    lon = ORIGIN_LON + x / (111_320.0 * math.cos(math.radians(ORIGIN_LAT)))
+def _latlon_of(x: float, y: float, origin: tuple[float, float]) -> tuple[float, float]:
+    lat = origin[0] + y / 111_320.0
+    lon = origin[1] + x / (111_320.0 * math.cos(math.radians(origin[0])))
     return round(lat, 6), round(lon, 6)
 
 
@@ -161,25 +205,48 @@ def _write_json(path: Path, obj, indent: int | None = 2) -> None:
 DRIVETRAIN_WARRANTY_END = "2026-12-31"
 
 
-def generate(out: Path, seed: int, drivetrain_warranty_end: str = DRIVETRAIN_WARRANTY_END) -> dict:
+def generate(out: Path, seed: int, drivetrain_warranty_end: str = DRIVETRAIN_WARRANTY_END,
+             terrain: dict | None = None) -> dict:
+    """Write the site and its reference data to ``out``. With ``terrain``, a real ground (``elevationsM``,
+    ``originLatitude``, ``originLongitude``, ``source``), the invented wind farm is laid out on that ground;
+    without it, on the invented ground of the seed. Everything that is not a position or a height is the same."""
     rng = random.Random(seed)
-    elevation = make_elevation(seed)
+    half = TERRAIN_SIZE_M / 2
+    spacing = TERRAIN_SIZE_M / (GRID - 1)
+    if terrain is None:
+        procedural = make_elevation(seed)
+        origin = (ORIGIN_LAT, ORIGIN_LON)
+        rows = [[round(procedural(-half + c * spacing, -half + r * spacing), 1) for c in range(GRID)]
+                for r in range(GRID)]
+        elevation = procedural
+    else:
+        check_terrain(terrain)
+        origin = (float(terrain["originLatitude"]), float(terrain["originLongitude"]))
+        # The heights as they are stored, to a decimetre, are the ground: the layout is made on those, so that
+        # the same file gives the same site again.
+        rows = [[round(float(v), 1) for v in row] for row in terrain["elevationsM"]]
+        elevation = grid_elevation(rows)
     (out / "gis").mkdir(parents=True, exist_ok=True)
     (out / "terrain").mkdir(parents=True, exist_ok=True)
 
+    def _to_latlon(x: float, y: float) -> tuple[float, float]:
+        return _latlon_of(x, y, origin)
+
     # ---- terrain heightmap -------------------------------------------------
-    half = TERRAIN_SIZE_M / 2
-    spacing = TERRAIN_SIZE_M / (GRID - 1)
-    rows = [[round(elevation(-half + c * spacing, -half + r * spacing), 1) for c in range(GRID)]
-            for r in range(GRID)]
     flat = [v for row in rows for v in row]
-    _write_json(out / "terrain" / "heightmap.json", {
+    heightmap = {
         "description": "Procedural terrain of the fictional site. Rows run south to north, "
                        "columns west to east, values are metres above sea level.",
         "seed": seed, "sizeM": TERRAIN_SIZE_M, "grid": GRID, "spacingM": spacing,
-        "originLatitude": ORIGIN_LAT, "originLongitude": ORIGIN_LON,
+        "originLatitude": origin[0], "originLongitude": origin[1],
         "minElevationM": min(flat), "maxElevationM": max(flat), "elevationsM": rows,
-    }, indent=None)
+    }
+    if terrain is not None:
+        heightmap["description"] = ("The ground of a real place; the wind farm on it is invented. Rows run south to north, "
+                                    "columns west to east, values are metres above sea level.")
+        heightmap = {key: heightmap[key] for key in heightmap if key != "elevationsM"} | {
+            "source": dict(terrain["source"]), "elevationsM": rows}
+    _write_json(out / "terrain" / "heightmap.json", heightmap, indent=None)
 
     # ---- layout ------------------------------------------------------------
     positions = _place_turbines(elevation)
@@ -216,14 +283,14 @@ def generate(out: Path, seed: int, drivetrain_warranty_end: str = DRIVETRAIN_WAR
     site = {
         "siteId": SITE_ID, "siteName": SITE_NAME, "operator": OPERATOR,
         "fictional": True, "timezone": "America/Chicago",
-        "origin": {"latitude": ORIGIN_LAT, "longitude": ORIGIN_LON},
+        "origin": {"latitude": origin[0], "longitude": origin[1]},
         "prevailingWindDirectionDeg": PREVAILING_WIND_DEG,
         "ppaPriceUsdPerMwh": 38.5,
         # Assumed average emission intensity of the regional grid; used for "emissions avoided".
         "gridEmissionFactorKgCo2PerMwh": 370.0,
         "capacityMw": round(TURBINE_COUNT * MODEL.rated_power_kw / 1000.0, 1),
         "terrain": {"seed": seed, "sizeM": TERRAIN_SIZE_M, "grid": GRID,
-                    "file": "terrain/heightmap.json"},
+                    "file": "terrain/heightmap.json"} | ({} if terrain is None else {"source": terrain["source"]["name"]}),
         "turbineModel": {
             "model": MODEL.model, "manufacturer": MODEL.manufacturer,
             "ratedPowerKw": MODEL.rated_power_kw, "rotorDiameterM": MODEL.rotor_diameter_m,
@@ -272,7 +339,7 @@ def generate(out: Path, seed: int, drivetrain_warranty_end: str = DRIVETRAIN_WAR
     _write_csv(out / "site.csv",
                ["siteId", "siteName", "operator", "latitude", "longitude", "timezone", "capacityMw",
                 "turbineCount", "ppaPriceUsdPerMwh", "prevailingWindDirectionDeg", "gridEmissionFactorKgCo2PerMwh"],
-               [[SITE_ID, SITE_NAME, OPERATOR, ORIGIN_LAT, ORIGIN_LON, "America/Chicago",
+               [[SITE_ID, SITE_NAME, OPERATOR, origin[0], origin[1], "America/Chicago",
                  site["capacityMw"], TURBINE_COUNT, site["ppaPriceUsdPerMwh"], PREVAILING_WIND_DEG,
                  site["gridEmissionFactorKgCo2PerMwh"]]])
     _write_csv(out / "turbines.csv",
@@ -356,17 +423,31 @@ def generate(out: Path, seed: int, drivetrain_warranty_end: str = DRIVETRAIN_WAR
     return site
 
 
+def kept_terrain(out: Path) -> dict | None:
+    """The real ground the folder holds, or None when its ground is the invented one or there is none yet."""
+    path = out / "terrain" / "heightmap.json"
+    if not path.is_file():
+        return None
+    held = json.loads(path.read_text(encoding="utf-8"))
+    return held if isinstance(held.get("source"), dict) else None
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Generate the fictional wind farm site and reference data.")
     p.add_argument("--out", default="data/reference")
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--drivetrain-warranty-end", default=DRIVETRAIN_WARRANTY_END, metavar="YYYY-MM-DD",
                    help="end of the gearbox and main bearing warranty (default: %(default)s)")
+    p.add_argument("--terrain", choices=("keep", "invented"), default="keep",
+                   help="keep: a real ground that --out holds stays the ground (the default; tools/real-terrain.py "
+                        "puts one there). invented: the ground of the seed")
     args = p.parse_args(argv)
     date.fromisoformat(args.drivetrain_warranty_end)          # fail early on a bad date
-    site = generate(Path(args.out), args.seed, args.drivetrain_warranty_end)
+    terrain = kept_terrain(Path(args.out)) if args.terrain == "keep" else None
+    site = generate(Path(args.out), args.seed, args.drivetrain_warranty_end, terrain)
     elevs = [t["elevationM"] for t in site["turbines"]]
-    print(f"site {site['siteId']}: {len(site['turbines'])} turbines, {site['capacityMw']} MW, "
+    ground = f"on the real ground it held ({terrain['source']['name']})" if terrain else "on the invented ground of the seed"
+    print(f"site {site['siteId']}: {len(site['turbines'])} turbines, {site['capacityMw']} MW, {ground}, "
           f"turbine elevations {min(elevs)} to {max(elevs)} m, written to {args.out}")
     return 0
 
