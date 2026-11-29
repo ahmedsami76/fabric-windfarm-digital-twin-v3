@@ -6,9 +6,9 @@
       "geometry": {
         "type": "Point",
         "coordinates": [
-          -100.502297,
-          32.221064,
-          792.2
+          -100.504686,
+          32.20422,
+          786.7
         ]
       },
       "properties": {
@@ -16,7 +16,7 @@
         "name": "Turbine 01",
         "assetType": "WindTurbine",
         "string": "A",
-        "elevationM": 792.2
+        "elevationM": 786.7
       }
     },
     {
@@ -24,9 +24,9 @@
       "geometry": {
         "type": "Point",
         "coordinates": [
-          -100.49513,
-          32.219716,
-          795.1
+          -100.498315,
+          32.208936,
+          785.8
         ]
       },
       "properties": {
@@ -34,7 +34,7 @@
         "name": "Turbine 02",
         "assetType": "WindTurbine",
         "string": "A",
-        "elevationM": 795.1
+        "elevationM": 785.8
       }
     },
     {
@@ -42,9 +42,9 @@
       "geometry": {
         "type": "Point",
         "coordinates": [
-          -100.487167,
-          32.218369,
-          798.6
+          -100.498315,
+          32.235212,
+          787.5
         ]
       },
       "properties": {
@@ -52,7 +52,97 @@
         "name": "Turbine 03",
         "assetType": "WindTurbine",
         "string": "A",
-        "elevationM": 798.6
+        "elevationM": 787.5
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -100.492741,
+          32.215,
+          785.9
+        ]
+      },
+      "properties": {
+        "id": "WT-04",
+        "name": "Turbine 04",
+        "assetType": "WindTurbine",
+        "string": "A",
+        "elevationM": 785.9
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -100.490352,
+          32.229148,
+          786.3
+        ]
+      },
+      "properties": {
+        "id": "WT-05",
+        "name": "Turbine 05",
+        "assetType": "WindTurbine",
+        "string": "B",
+        "elevationM": 786.3
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -100.48876,
+          32.22039,
+          787.7
+        ]
+      },
+      "properties": {
+        "id": "WT-06",
+        "name": "Turbine 06",
+        "assetType": "WindTurbine",
+        "string": "B",
+        "elevationM": 787.7
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -100.487963,
+          32.235212,
+          787.1
+        ]
+      },
+      "properties": {
+        "id": "WT-07",
+        "name": "Turbine 07",
+        "assetType": "WindTurbine",
+        "string": "B",
+        "elevationM": 787.1
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -100.484778,
+          32.212979,
+          786.2
+        ]
+      },
+      "properties": {
+        "id": "WT-08",
+        "name": "Turbine 08",
+        "assetType": "WindTurbine",
+        "string": "B",
+        "elevationM": 786.2
       }
     },
     {
@@ -61,98 +151,8 @@
         "type": "Point",
         "coordinates": [
           -100.483982,
-          32.212979,
-          761.8
-        ]
-      },
-      "properties": {
-        "id": "WT-04",
-        "name": "Turbine 04",
-        "assetType": "WindTurbine",
-        "string": "A",
-        "elevationM": 761.8
-      }
-    },
-    {
-      "type": "Feature",
-      "geometry": {
-        "type": "Point",
-        "coordinates": [
-          -100.480796,
-          32.22039,
-          777.5
-        ]
-      },
-      "properties": {
-        "id": "WT-05",
-        "name": "Turbine 05",
-        "assetType": "WindTurbine",
-        "string": "B",
-        "elevationM": 777.5
-      }
-    },
-    {
-      "type": "Feature",
-      "geometry": {
-        "type": "Point",
-        "coordinates": [
-          -100.477611,
-          32.204894,
-          767.3
-        ]
-      },
-      "properties": {
-        "id": "WT-06",
-        "name": "Turbine 06",
-        "assetType": "WindTurbine",
-        "string": "B",
-        "elevationM": 767.3
-      }
-    },
-    {
-      "type": "Feature",
-      "geometry": {
-        "type": "Point",
-        "coordinates": [
-          -100.477611,
-          32.210958,
-          788.5
-        ]
-      },
-      "properties": {
-        "id": "WT-07",
-        "name": "Turbine 07",
-        "assetType": "WindTurbine",
-        "string": "B",
-        "elevationM": 788.5
-      }
-    },
-    {
-      "type": "Feature",
-      "geometry": {
-        "type": "Point",
-        "coordinates": [
-          -100.475222,
-          32.216347,
-          831.7
-        ]
-      },
-      "properties": {
-        "id": "WT-08",
-        "name": "Turbine 08",
-        "assetType": "WindTurbine",
-        "string": "B",
-        "elevationM": 831.7
-      }
-    },
-    {
-      "type": "Feature",
-      "geometry": {
-        "type": "Point",
-        "coordinates": [
-          -100.472833,
-          32.221737,
-          762.8
+          32.224432,
+          787.3
         ]
       },
       "properties": {
@@ -160,7 +160,7 @@
         "name": "Turbine 09",
         "assetType": "WindTurbine",
         "string": "C",
-        "elevationM": 762.8
+        "elevationM": 787.3
       }
     },
     {
@@ -168,9 +168,9 @@
       "geometry": {
         "type": "Point",
         "coordinates": [
-          -100.468055,
-          32.216347,
-          789.6
+          -100.473629,
+          32.217021,
+          790.7
         ]
       },
       "properties": {
@@ -178,7 +178,7 @@
         "name": "Turbine 10",
         "assetType": "WindTurbine",
         "string": "C",
-        "elevationM": 789.6
+        "elevationM": 790.7
       }
     },
     {
@@ -186,9 +186,9 @@
       "geometry": {
         "type": "Point",
         "coordinates": [
-          -100.462481,
-          32.212979,
-          764.1
+          -100.47124,
+          32.222411,
+          787.7
         ]
       },
       "properties": {
@@ -196,7 +196,7 @@
         "name": "Turbine 11",
         "assetType": "WindTurbine",
         "string": "C",
-        "elevationM": 764.1
+        "elevationM": 787.7
       }
     },
     {
@@ -204,9 +204,9 @@
       "geometry": {
         "type": "Point",
         "coordinates": [
-          -100.457703,
-          32.217021,
-          787.0
+          -100.464074,
+          32.221737,
+          785.5
         ]
       },
       "properties": {
@@ -214,7 +214,7 @@
         "name": "Turbine 12",
         "assetType": "WindTurbine",
         "string": "C",
-        "elevationM": 787.0
+        "elevationM": 785.5
       }
     }
   ]

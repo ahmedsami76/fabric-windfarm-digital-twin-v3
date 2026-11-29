@@ -7,21 +7,21 @@
         "type": "LineString",
         "coordinates": [
           [
-            -100.465666,
-            32.196135
+            -100.470444,
+            32.192542
           ],
           [
-            -100.477611,
-            32.204894
+            -100.484778,
+            32.212979
           ]
         ]
       },
       "properties": {
         "id": "RD-01",
         "from": "SUB-01",
-        "to": "WT-06",
+        "to": "WT-08",
         "roadType": "access",
-        "lengthM": 1489
+        "lengthM": 2645
       }
     },
     {
@@ -30,44 +30,21 @@
         "type": "LineString",
         "coordinates": [
           [
-            -100.477611,
-            32.204894
+            -100.484778,
+            32.212979
           ],
           [
-            -100.477611,
-            32.210958
+            -100.492741,
+            32.215
           ]
         ]
       },
       "properties": {
         "id": "RD-02",
-        "from": "WT-06",
-        "to": "WT-07",
-        "roadType": "access",
-        "lengthM": 675
-      }
-    },
-    {
-      "type": "Feature",
-      "geometry": {
-        "type": "LineString",
-        "coordinates": [
-          [
-            -100.477611,
-            32.210958
-          ],
-          [
-            -100.483982,
-            32.212979
-          ]
-        ]
-      },
-      "properties": {
-        "id": "RD-03",
-        "from": "WT-07",
+        "from": "WT-08",
         "to": "WT-04",
         "roadType": "access",
-        "lengthM": 641
+        "lengthM": 783
       }
     },
     {
@@ -76,90 +53,21 @@
         "type": "LineString",
         "coordinates": [
           [
-            -100.477611,
-            32.210958
+            -100.492741,
+            32.215
           ],
           [
-            -100.475222,
-            32.216347
-          ]
-        ]
-      },
-      "properties": {
-        "id": "RD-04",
-        "from": "WT-07",
-        "to": "WT-08",
-        "roadType": "access",
-        "lengthM": 641
-      }
-    },
-    {
-      "type": "Feature",
-      "geometry": {
-        "type": "LineString",
-        "coordinates": [
-          [
-            -100.475222,
-            32.216347
-          ],
-          [
-            -100.472833,
-            32.221737
-          ]
-        ]
-      },
-      "properties": {
-        "id": "RD-05",
-        "from": "WT-08",
-        "to": "WT-09",
-        "roadType": "access",
-        "lengthM": 641
-      }
-    },
-    {
-      "type": "Feature",
-      "geometry": {
-        "type": "LineString",
-        "coordinates": [
-          [
-            -100.483982,
-            32.212979
-          ],
-          [
-            -100.487167,
-            32.218369
-          ]
-        ]
-      },
-      "properties": {
-        "id": "RD-06",
-        "from": "WT-04",
-        "to": "WT-03",
-        "roadType": "access",
-        "lengthM": 671
-      }
-    },
-    {
-      "type": "Feature",
-      "geometry": {
-        "type": "LineString",
-        "coordinates": [
-          [
-            -100.487167,
-            32.218369
-          ],
-          [
-            -100.480796,
+            -100.48876,
             32.22039
           ]
         ]
       },
       "properties": {
-        "id": "RD-07",
-        "from": "WT-03",
-        "to": "WT-05",
+        "id": "RD-03",
+        "from": "WT-04",
+        "to": "WT-06",
         "roadType": "access",
-        "lengthM": 641
+        "lengthM": 708
       }
     },
     {
@@ -168,65 +76,19 @@
         "type": "LineString",
         "coordinates": [
           [
-            -100.475222,
-            32.216347
+            -100.48876,
+            32.22039
           ],
           [
-            -100.468055,
-            32.216347
+            -100.483982,
+            32.224432
           ]
         ]
       },
       "properties": {
-        "id": "RD-08",
-        "from": "WT-08",
-        "to": "WT-10",
-        "roadType": "access",
-        "lengthM": 675
-      }
-    },
-    {
-      "type": "Feature",
-      "geometry": {
-        "type": "LineString",
-        "coordinates": [
-          [
-            -100.468055,
-            32.216347
-          ],
-          [
-            -100.462481,
-            32.212979
-          ]
-        ]
-      },
-      "properties": {
-        "id": "RD-09",
-        "from": "WT-10",
-        "to": "WT-11",
-        "roadType": "access",
-        "lengthM": 645
-      }
-    },
-    {
-      "type": "Feature",
-      "geometry": {
-        "type": "LineString",
-        "coordinates": [
-          [
-            -100.462481,
-            32.212979
-          ],
-          [
-            -100.457703,
-            32.217021
-          ]
-        ]
-      },
-      "properties": {
-        "id": "RD-10",
-        "from": "WT-11",
-        "to": "WT-12",
+        "id": "RD-04",
+        "from": "WT-06",
+        "to": "WT-09",
         "roadType": "access",
         "lengthM": 636
       }
@@ -237,21 +99,159 @@
         "type": "LineString",
         "coordinates": [
           [
-            -100.487167,
-            32.218369
+            -100.483982,
+            32.224432
           ],
           [
-            -100.49513,
-            32.219716
+            -100.490352,
+            32.229148
+          ]
+        ]
+      },
+      "properties": {
+        "id": "RD-05",
+        "from": "WT-09",
+        "to": "WT-05",
+        "roadType": "access",
+        "lengthM": 797
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -100.490352,
+            32.229148
+          ],
+          [
+            -100.487963,
+            32.235212
+          ]
+        ]
+      },
+      "properties": {
+        "id": "RD-06",
+        "from": "WT-05",
+        "to": "WT-07",
+        "roadType": "access",
+        "lengthM": 712
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -100.492741,
+            32.215
+          ],
+          [
+            -100.498315,
+            32.208936
+          ]
+        ]
+      },
+      "properties": {
+        "id": "RD-07",
+        "from": "WT-04",
+        "to": "WT-02",
+        "roadType": "access",
+        "lengthM": 855
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -100.498315,
+            32.208936
+          ],
+          [
+            -100.504686,
+            32.20422
+          ]
+        ]
+      },
+      "properties": {
+        "id": "RD-08",
+        "from": "WT-02",
+        "to": "WT-01",
+        "roadType": "access",
+        "lengthM": 797
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -100.487963,
+            32.235212
+          ],
+          [
+            -100.498315,
+            32.235212
+          ]
+        ]
+      },
+      "properties": {
+        "id": "RD-09",
+        "from": "WT-07",
+        "to": "WT-03",
+        "roadType": "access",
+        "lengthM": 975
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -100.484778,
+            32.212979
+          ],
+          [
+            -100.473629,
+            32.217021
+          ]
+        ]
+      },
+      "properties": {
+        "id": "RD-10",
+        "from": "WT-08",
+        "to": "WT-10",
+        "roadType": "access",
+        "lengthM": 1142
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -100.473629,
+            32.217021
+          ],
+          [
+            -100.47124,
+            32.222411
           ]
         ]
       },
       "properties": {
         "id": "RD-11",
-        "from": "WT-03",
-        "to": "WT-02",
+        "from": "WT-10",
+        "to": "WT-11",
         "roadType": "access",
-        "lengthM": 765
+        "lengthM": 641
       }
     },
     {
@@ -260,21 +260,21 @@
         "type": "LineString",
         "coordinates": [
           [
-            -100.49513,
-            32.219716
+            -100.47124,
+            32.222411
           ],
           [
-            -100.502297,
-            32.221064
+            -100.464074,
+            32.221737
           ]
         ]
       },
       "properties": {
         "id": "RD-12",
-        "from": "WT-02",
-        "to": "WT-01",
+        "from": "WT-11",
+        "to": "WT-12",
         "roadType": "access",
-        "lengthM": 691
+        "lengthM": 679
       }
     },
     {
@@ -283,12 +283,12 @@
         "type": "LineString",
         "coordinates": [
           [
-            -100.465666,
+            -100.470444,
             32.188949
           ],
           [
-            -100.465666,
-            32.196135
+            -100.470444,
+            32.192542
           ]
         ]
       },
@@ -297,7 +297,7 @@
         "from": "GATE",
         "to": "SUB-01",
         "roadType": "entrance",
-        "lengthM": 800
+        "lengthM": 400
       }
     }
   ]
