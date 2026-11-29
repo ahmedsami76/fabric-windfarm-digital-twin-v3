@@ -61,7 +61,7 @@ browser: React + Three.js              Fabric app: functions (TypeScript)       
 | White strokes in the air | The wind at the met mast: direction, and longer and faster with more wind |
 | A blue card under a turbine's power | Something holds the turbine below its rated power. With the command log of Phase 5c the card says who asked for the limit, since when, until when, and what the telemetry shows of it: "Confirmed by the telemetry" only when a reading changed after the command, and for a turbine that already read at or below the limit, that the telemetry cannot show that it followed. Who asked is the sender's own text; for a command of the operations agent the card adds where the approval is recorded, in Teams and in the agent's activity, and never that there was one. A dashed grey card, **Limit in the last reading**, means that a limit's time is over and no reading has arrived since. Amber: the turbine controller holds it down by itself, on an alarm. Grey: a limit is set and nothing says who asked |
 | **Below possible** in the top bar | How much of the possible power the site does not deliver, in percent, in megawatts and in dollars an hour. See [Possible power](#possible-power) |
-| **Possible in this wind**, under a turbine's power | The same for one turbine, with the reason when there is one: limited by a command, held down by the controller, stopped, or below its power curve |
+| **Possible in this wind**, under a turbine's power | The same for one turbine: the possible power, then `delivered … MW`, what is missing in megawatts, percent and dollars an hour, and the reason when there is one: limited by a command, held down by the controller, stopped, or below its power curve. The line ends `5 min averages`: both of its figures are averages, while the large figure above it is the newest reading |
 | **Limited by command** in the top bar | How many turbines a command holds below rated power, from the same log. Not shown when the log cannot be read |
 | The tab **Commands** beside the alarms | The commands of the last 24 hours as the edge logged them: limits, stops, resets, with who asked and what became of each, and what stands behind it: `ended by its time`, `ended by a later command`, `in force, already so before`. A command to all twelve turbines is one line |
 
@@ -71,7 +71,7 @@ Two things are not to scale, on purpose: heights of the ground are drawn 2.5 tim
 
 Possible power is what a turbine would deliver in the wind it has, by the manufacturer's power curve at the air density of the moment: the definition the report and the agents use for history ([../docs/04-use-cases-and-data-audit.md](../docs/04-use-cases-and-data-audit.md)). The twin sets it against the power delivered and states the difference in dollars an hour at the contract price of the site, `ppaPriceUsdPerMwh` in `data/reference/site.json`.
 
-![The top bar says 5.0 percent below possible, 2.28 MW and 88 dollars an hour; the panel of WT-03, which a command limits to 30 percent, says 1.83 MW below, 70 dollars an hour, limited by a command](../docs/images/twin-possible-power.jpg)
+![The top bar says 5.9 percent below possible, 2.88 MW and 111 dollars an hour; the panel of WT-03, which a command limits to 30 percent, says possible 3.58 MW, delivered 1.25 MW, 2.32 MW below, 89 dollars an hour, limited by a command, 5 min averages](../docs/images/twin-possible-power.jpg)
 
 The picture is of the preview, on its simulated values.
 
@@ -133,7 +133,7 @@ Codes, levels, severities and what the controller does are those of `data/refere
 ```bash
 cd app
 npm install          # with npm 10.9.9 this stopped with an error here; npm 12 worked, and so does npm 10.9.9 with --no-package-lock --legacy-peer-deps
-npm test             # 144 tests: site data, simulation, components, the opened turbine, possible power, both routes, the functions against stand-ins for Fabric
+npm test             # 148 tests: site data, simulation, components, the opened turbine, possible power, both routes, the functions against stand-ins for Fabric
 npm run typecheck
 npm run preview      # rebuilds preview/windfarm-twin-preview.html
 npm install --no-save playwright && npm run screenshots   # nine pictures of the preview, needs Chrome; the last one waits a minute for the possible power to settle

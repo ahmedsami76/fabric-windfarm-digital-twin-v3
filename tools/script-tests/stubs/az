@@ -37,7 +37,17 @@ case "$args" in
   "resource list"*IoTOperations/instances*) cat "$S/instance" 2>/dev/null ;;
   "resource list"*)                     cat "$S/resources" 2>/dev/null ;;
   "resource show --ids"*connectedClusters*) [[ -s "$S/cluster" ]] && cat "$S/cluster" || exit 3 ;;
-  "rest --method get --url https://management.azure.com"*KubernetesConfiguration/extensions*) cat "$S/extension" 2>/dev/null ;;   # two lines: name, principal ID
+  "rest --method get --url https://management.azure.com"*KubernetesConfiguration/extensions*)   # two lines: name, principal ID
+      # a question that gets no answer, as at the end of infra/04 on 27 November 2026: the stand-in becomes the wait, so
+      # that a time limit ends it as it ends the real CLI
+      # (the real sleep: the stand-in beside this file returns at once)
+      if [[ -f "$S/extension_hangs" ]]; then exec "$(PATH="$(command -p getconf PATH)" command -v sleep)" "$(cat "$S/extension_hangs")"; fi
+      cat "$S/extension" 2>/dev/null ;;
+  # ---- step 4 with everything in place (infra/04-deploy-iot-operations.sh): each thing exists, nothing is deployed
+  "storage account show"*)              echo "/subscriptions/s/resourceGroups/rg-windfarm-edge/providers/Microsoft.Storage/storageAccounts/stwindfarm" ;;
+  "iot ops schema registry show"*)      echo "/subscriptions/s/resourceGroups/rg-windfarm-edge/providers/Microsoft.DeviceRegistry/schemaRegistries/sr-windfarm" ;;
+  "iot ops ns show"*)                   echo "/subscriptions/s/resourceGroups/rg-windfarm-edge/providers/Microsoft.DeviceRegistry/namespaces/adr-windfarm" ;;
+  "iot ops show"*)                      [[ -f "$S/aio_instance" ]] || exit 3; echo "aio-windfarm  Succeeded  southcentralus" ;;
   "iot ops delete"*)
       # As azure-iot-ops 2.11.2 does: without --force it refuses when Azure shows the cluster as not
       # connected; then the first deletion has to reach the cluster. unreachable = number of attempts
@@ -100,7 +110,10 @@ case "$args" in
   "vm run-command invoke"*)             if [[ -e "$S/agent_refuses" ]]; then echo "ERROR: (AuthorizationFailed) The client does not have authorization to perform action 'Microsoft.Compute/virtualMachines/runCommand/action'" >&2; exit 1; fi
                                         left="$(cat "$S/agent_silent" 2>/dev/null || echo 0)"   # tries that get no answer, as on 26 November 2026
                                         if [[ "$left" -gt 0 ]]; then echo $((left - 1)) > "$S/agent_silent"; echo "ERROR: HTTPSConnectionPool(host='management.azure.com', port=443): Read timed out. (read timeout=300)" >&2; exit 1; fi
+                                        busy="$(cat "$S/agent_busy" 2>/dev/null || echo 0)"     # an earlier command is still at work on the VM
+                                        if [[ "$busy" -gt 0 ]]; then echo $((busy - 1)) > "$S/agent_busy"; echo "ERROR: (Conflict) Run command extension execution is in progress. Please wait for completion before invoking a run command." >&2; exit 1; fi
                                         while [[ $# -gt 0 ]]; do [[ "$1" == "--scripts" ]] && { sc="$2"; break; }; shift; done
+                                        if [[ -e "$S/agent_command_fails" ]]; then printf 'Enable failed: failed to execute command: command terminated with exit status=1\n[stdout]\nstep one\n[stderr]\nit broke\n'; exit 0; fi
                                         if [[ -e "$STUB_DIR/agent_runs" ]]; then   # run what is inside bash -lc '...' with the pretend home, as the VM agent would
                                           inner="${sc#*bash -lc \'}"; inner="${inner%\'}"
                                           printf 'Enable succeeded: \n[stdout]\n%s\n[stderr]\n' "$(HOME="$STUB_DIR/home" bash -c "$inner" 2>&1)"

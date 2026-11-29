@@ -23,13 +23,17 @@ Run by `tools/deploy.py` as a job after the steps that fill the Lakehouse. It re
 and for a live table looks at the age of the newest row. When a table is missing, empty or stale it **fails**, which is how the
 runner learns the verdict. It writes what it counted to `Files/deployment/gate-<label>.json`.
 
-It changes no table. You can run it by hand: put a list into `checks`, or leave it empty to see the form.
+It changes no table. The list of tables comes from the runner, as a parameter of the job. Opened in the browser and run
+with **Run all**, the notebook has no list: it reads nothing and says so. To read tables by hand, put a list into `checks`.
+A run by hand keeps its session open for as long as the notebook is open in a browser tab, and the runner does not start the
+gate while a run of this notebook is under way: stop the session when you are done.
 """
 
 PARAMETERS = '''# Filled in by the runner. By hand: a JSON list such as
 # [{"table": "TurbineTelemetry", "min_rows": 1, "newest": "Timestamp", "within_minutes": 60}, {"table": "ref_turbines"}]
 checks = "[]"
 label = "manual"
+run = ""        # the runner's name for this run. It comes back in the result file, so that the runner knows the file is this run's
 '''
 
 LOGIC = '''import json
@@ -67,6 +71,7 @@ def run_checks(spark, checks, now=None):
 
 result = run_checks(spark, json.loads(checks))
 result["label"] = label
+result["run"] = run
 for row in result["tables"]:
     age = "" if row["age_minutes"] is None else f"   newest {row['age_minutes']} min old"
     print(f"{row['table']:<28} {row['rows'] if row['rows'] is not None else 'unreadable':>10}{age}")
@@ -77,7 +82,12 @@ VERDICT = '''import notebookutils
 notebookutils.fs.put(f"Files/deployment/gate-{label}.json", json.dumps(result, indent=2), True)
 if result["failures"]:
     raise RuntimeError("Deployment gate failed: " + "; ".join(result["failures"]))
-print(f"Deployment gate passed: {len(result['tables'])} tables read.")
+if result["tables"]:
+    print(f"Deployment gate passed: {len(result['tables'])} tables read.")
+else:
+    # On 27 November 2026 a run by hand printed "passed: 0 tables read" while the runner's run of the same hour had failed.
+    print("No list of tables was given, so nothing was read: this says nothing about the deployment. The runner passes "
+          "the list when it starts this notebook; what its last run counted is in Files/deployment/gate-<phase>.json.")
 '''
 
 

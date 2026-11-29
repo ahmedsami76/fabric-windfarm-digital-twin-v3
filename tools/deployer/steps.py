@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import json
 import re
+import secrets
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -223,9 +224,13 @@ def act_iot_operations(ctx) -> None:
 
 
 def on_vm(ctx, *argv: str) -> str:
-    """A script on the edge VM, through the repository's own way in (SSH, or the VM agent when SSH is closed)."""
+    """A script on the edge VM, through the repository's own way in (SSH, or the VM agent when SSH is closed).
+
+    Only the numbered scripts of edge/scripts are started this way, and each of them skips what is there. So the script
+    is told that it may be sent again when the VM agent gives no result (infra/vm.sh, VM_RUN_REPEATABLE): on 27 November
+    2026 one such call without an answer ended an apply that the same line, typed again, then finished."""
     script(ctx, "infra/vm.sh", "push")
-    return script(ctx, "infra/vm.sh", "ssh", "bash", *argv)
+    return script(ctx, "infra/vm.sh", "ssh", "bash", *argv, env={"VM_RUN_REPEATABLE": "1"})
 
 
 def recorded(ctx, step_id: str, what: str) -> Probe:
@@ -1518,11 +1523,21 @@ def schedule_act(display: str, kind: str, run_first: bool):
     return act
 
 
+# A table of the Eventhouse that a plant in good order leaves empty: an alarm is raised when something is wrong. On
+# 27 November 2026 the gate asked for one row in AlarmEvents and stopped the first deployment of this repository on a
+# tenant twice, on a site without a fault: the row it waited for arrived only when a turbine was limited by hand. The
+# table has to be readable, which it was with no row in it (seen in that run's result file); it need not hold anything.
+# TurbineStateChanges, empty for the same reason, stays out of the gate as before: nobody has seen it read while empty.
+QUIET_TABLES = ("AlarmEvents",)
+
+
 def gate_checks(phase: str) -> list:
-    """What the gate notebook looks at: tables that must have rows, and tables whose newest row must be recent."""
+    """What the gate notebook looks at: tables that must have rows, tables whose newest row must be recent, and tables
+    that must be readable and may be empty."""
     if phase == "phase1":
         return ([{"table": table, "min_rows": 1, "newest": "Timestamp", "within_minutes": 60} for table in ("TurbineTelemetry",)]
-                + [{"table": table, "min_rows": 1} for table in LIVE_TABLES[1:] if table != "TurbineStateChanges"]
+                + [{"table": table, "min_rows": 0 if table in QUIET_TABLES else 1} for table in LIVE_TABLES[1:]
+                   if table != "TurbineStateChanges"]
                 + [{"table": table, "min_rows": 1} for table in (
                     "ref_turbines", "ref_components", "ref_alarm_codes", "ref_spare_parts", "ref_technicians", "ref_contracts",
                     "ops_scada_10min", "ops_met_10min", "ops_turbine_events", "ops_alarm_log", "ops_work_orders",
@@ -1531,32 +1546,93 @@ def gate_checks(phase: str) -> list:
         "dim_date", "dim_turbine", "dim_site", "kpi", "fact_scada_10min")]
 
 
+# When the gate fails only on tables that reach the Lakehouse from the Eventhouse, the cause is most often time: the
+# Eventhouse writes a table to OneLake some minutes after its first rows, and the notebook reads what is there. The run
+# is over and its verdict known, and the notebook writes nothing but its small result file, so it is run again: at most
+# GATE_RUNS times in one apply, GATE_PAUSE seconds apart. Asked for on 27 November 2026 ("why don't we implement a wait
+# and retry logic?"). A table of the reference data or of the history is filled by a notebook, not by time: no second run.
+GATE_RUNS = 3
+GATE_PAUSE = 300
+GATE_BY_HAND = ("Do not open the gate notebook and run it by hand to see more: by hand it is given no list of tables and reads "
+                "nothing, and for as long as its session is open the runner will not start the gate.")
+
+
+def gate_advice(phase: str, failures: list, tables: set) -> str:
+    """What to do about a gate that failed, from what it found."""
+    rows = []
+    live = sorted({failure.split(":", 1)[0] for failure in failures} & tables)
+    other = sorted({failure.split(":", 1)[0] for failure in failures} - tables)
+    if live:
+        rows.append(f"{', '.join(live)}: filled by the Eventhouse, which writes each table to OneLake some minutes after its first "
+                    "rows (5 to 10 minutes; step 7.3 of the Phase 1 guide). In a KQL queryset on the database, "
+                    f"'{live[0]} | count' says whether the Eventhouse itself has rows. If it has, wait ten minutes. If it has "
+                    "none, nothing arrives from the edge: bash infra/vm.sh status, and 'No events in the eventstream' in "
+                    "docs/troubleshooting.md.")
+    if other:
+        rows.append(f"{', '.join(other)}: filled by a notebook the runner ran (01 the ref_ tables, 02 and 03 the ops_ tables, 05 "
+                    "the model tables). The notebook's Recent runs in the workspace show what it wrote.")
+    rows.append(f"The figures of this run, table by table, are in the Lakehouse: Files/deployment/gate-{phase}.json.")
+    rows.append(GATE_BY_HAND)
+    return "\n".join(rows)
+
+
 def gate_lakehouse(phase: str, step_id: str, prerequisite: str):
     def live(ctx) -> Probe:
         if not item(ctx, "Notebook", GATE_NOTEBOOK):
             return after(prerequisite)
         return todo()
 
-    def act(ctx) -> None:
-        lakehouse = need_item(ctx, "Lakehouse", name(ctx, "FABRIC_LAKEHOUSE_NAME"))
-        checks = json.dumps(gate_checks(phase))
+    def result_of(ctx, lakehouse: dict, run: str) -> dict | None:
+        """What the run named `run` wrote down, or None: no file, an unreadable one, or the file of another run."""
         try:
-            run_notebook(ctx, workspace_id(ctx), need_item(ctx, "Notebook", GATE_NOTEBOOK)["id"], GATE_NOTEBOOK,
-                         {"checks": {"value": checks, "type": "string"}, "label": {"value": phase, "type": "string"}})
-        except CloudError as error:
-            raise Blocked(f"The gate notebook did not pass: {error}",
-                          f"Open the notebook {GATE_NOTEBOOK} in the workspace; its last run names the table that is empty, "
-                          "missing or stale. For a shortcut table, see step 7.3 of the Phase 1 guide: the first write of the "
-                          "Eventhouse to OneLake can take 5 to 10 minutes. Then run apply again.") from None
-        detail = "the gate notebook read every table"
-        try:    # the figures are in a file the notebook writes; the verdict above does not depend on reading it
             raw = ctx.onelake.read(workspace_id(ctx), lakehouse["id"], f"Files/deployment/gate-{phase}.json")
             figures = json.loads(raw) if raw else None
         except Exception:   # noqa: BLE001
-            figures = None
-        if figures:
+            return None
+        return figures if isinstance(figures, dict) and figures.get("run") == run else None
+
+    def act(ctx) -> None:
+        lakehouse = need_item(ctx, "Lakehouse", name(ctx, "FABRIC_LAKEHOUSE_NAME"))
+        checks = gate_checks(phase)
+        from_the_eventhouse = {check["table"] for check in checks} & set(LIVE_TABLES)
+        figures = None
+        for attempt in range(1, GATE_RUNS + 1):
+            run = secrets.token_hex(6)
+            try:
+                run_notebook(ctx, workspace_id(ctx), need_item(ctx, "Notebook", GATE_NOTEBOOK)["id"], GATE_NOTEBOOK,
+                             {"checks": {"value": json.dumps(checks), "type": "string"}, "label": {"value": phase, "type": "string"},
+                              "run": {"value": run, "type": "string"}})
+            except CloudError as error:
+                # Fabric gives a failed run one general line ("System cancelled the Spark session due to statement execution
+                # failures", 27 November 2026). What the notebook found is in the file it writes before it fails.
+                found = result_of(ctx, lakehouse, run)
+                failures = [str(failure) for failure in (found or {}).get("failures") or []]
+                if not failures:
+                    raise Blocked(f"The gate notebook did not pass: {error}",
+                                  "Fabric says no more than that line about a run that failed, and the notebook's own result "
+                                  f"file of this run was not found (Files/deployment/gate-{phase}.json in the Lakehouse). The "
+                                  f"notebook {GATE_NOTEBOOK} in the workspace, Recent runs, the failed run: the cell that failed "
+                                  "says why. Then run apply again.\n" + GATE_BY_HAND) from None
+                behind = all(failure.split(":", 1)[0] in from_the_eventhouse for failure in failures)
+                if behind and attempt < GATE_RUNS:
+                    ctx.say(f"      . the gate found: {'; '.join(failures)[:400]}")
+                    ctx.say(f"      . only tables that the Eventhouse writes to OneLake are behind, which a first write is for some "
+                            f"minutes: waiting {GATE_PAUSE} s, then the gate runs again (run {attempt + 1} of {GATE_RUNS})")
+                    ctx.sleep(GATE_PAUSE)
+                    continue
+                raise Blocked(f"The gate notebook did not pass. It found: {'; '.join(failures)[:600]}"
+                              + (f" (in {attempt} runs, {GATE_PAUSE} s apart)" if attempt > 1 else ""),
+                              gate_advice(phase, failures, from_the_eventhouse) + "\nThen run apply again.") from None
+            figures = result_of(ctx, lakehouse, run)
+            break
+        detail = "the gate notebook read every table"
+        if figures:     # the figures are in a file the notebook writes; the verdict above does not depend on reading it
             newest = [f"{row['table']} newest {row['age_minutes']} min old" for row in figures.get("tables", []) if row.get("age_minutes") is not None]
-            detail = f"{len(figures.get('tables', []))} tables with rows" + (f"; {', '.join(newest)}" if newest else "")
+            empty = [row["table"] for row in figures.get("tables", []) if row.get("rows") == 0]
+            filled = len(figures.get("tables", [])) - len(empty)
+            detail = (f"{filled} tables with rows"
+                      + (f"; {', '.join(empty)} readable and empty, as on a site without an alarm" if empty else "")
+                      + (f"; {', '.join(newest)}" if newest else ""))
             ctx.state.note(step_id, figures=figures)
         ctx.state.note(step_id, passed=detail)
 

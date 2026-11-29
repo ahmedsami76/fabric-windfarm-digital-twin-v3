@@ -28,6 +28,8 @@ def who(step, bare, plain) -> str:
     if step.optional:           # an optional step is never run by the runner, whatever was allowed
         return "you, optional"
     if plain is None:           # a step that only exists once its preview is allowed
+        if step.act is None:    # and is a person's then too: the option gives the runner a look, not a hand
+            return "you; a step of its own with `--allow-preview operations-agent`"
         return "the runner, only with `--allow-preview operations-agent`"
     if plain.act is None and step.act is not None:
         need = next(f"`--allow-preview {n.split(':', 1)[1]}`" for n in sorted(EVERYTHING - DEFAULT)
@@ -40,7 +42,7 @@ def who(step, bare, plain) -> str:
             return "check"
         if "gate" in plain.id:
             return "gate"
-        return "you" if step.title == plain.title else "you; less of it with `--allow-preview operations-agent`"
+        return "you" if step.title == plain.title else "you; with `--allow-preview operations-agent` the runner reads what you made"
     if "roles" in plain.needs:
         return "the runner, after `--approve-role-changes`"
     if "capacity" in plain.needs:

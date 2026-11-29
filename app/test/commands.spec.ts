@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { APPROVAL_LINE, askedBy, askedLines, byTheAgent, commandWords, groupCommands, groupTarget, limitInForce, limitOf, limitText, shownLine, statusLevel, statusWords } from '../overlay/packages/frontend/src/twin/data/commands';
+import { APPROVAL_LINE, askedBy, askedLines, byTheAgent, commandWords, groupCommands, groupTarget, limitInForce, limitOf, limitText, shownLine, stateLines, statusLevel, statusWords } from '../overlay/packages/frontend/src/twin/data/commands';
 import type { Alarm, CommandEntry, TurbineLive } from '../overlay/packages/frontend/src/twin/data/contract';
 import { readFileSync } from 'node:fs';
 
@@ -140,6 +140,25 @@ describe('what the page may say, and no more', () => {
     const view = limitOf(turbine(), [entry({ evidence: 'already so' })], RATED)!;
     expect(view.kind).toBe('command');
     expect(limitText(view, T0, clock, 'eventhouse').lines[3]).toBe(already);
+  });
+
+  it('tells a limit that holds beside the controller\'s own derate from one that holds alone', () => {
+    // 27 November 2026, WT-07: the controller had derated the turbine to 30 percent on its vibration alarm when the
+    // agent's limit of 30 percent arrived. The page showed the limit as in force and the state as Derated, and the
+    // question was when the state would change to Curtailed.
+    const both = limitOf(turbine({ state: 'DERATED' }), [entry({ evidence: 'already so' })], RATED, [derateAlarm])!;
+    expect(both.kind).toBe('command');
+    const said = limitText(both, T0, clock, 'eventhouse', 1258, 'DERATED').lines;
+    expect(said[3]).toMatch(/^The turbine already read at or below this limit before the command/);
+    expect(said[4]).toBe('The turbine reads Derated, not Curtailed: its own controller holds it at or below this level too, on one of its alarms. It reads Curtailed once the controller lets go while this limit still holds.');
+    // The controller has let go: the state is the proof the reading before the command could not give.
+    const alone = limitText(limitOf(turbine(), [entry({ evidence: 'already so' })], RATED)!, T0, clock, 'eventhouse', 1258, 'CURTAILED').lines;
+    expect(alone[4]).toBe('It reads Curtailed now, which a turbine does when a command is what holds it down.');
+    // A limit the telemetry confirmed needs no such line, and without a state nothing is added.
+    expect(stateLines(entry(), 'CURTAILED')).toEqual([]);
+    expect(stateLines(entry({ evidence: 'already so' }))).toEqual([]);
+    expect(limitText(limitOf(turbine(), [entry()], RATED)!, T0, clock, 'eventhouse', 1258, 'CURTAILED').lines).toHaveLength(4);
+    expect(stateLines(entry(), 'DERATED')).toHaveLength(1);
   });
 
   it('says who asked as the sender wrote it, and where an approval is recorded, never that there was one', () => {

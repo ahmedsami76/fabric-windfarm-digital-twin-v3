@@ -347,9 +347,26 @@ def test_an_agent_or_a_notebook_that_is_missing_or_double_is_named(fabric, capsy
 
 def test_a_notebook_imported_again_shows_as_a_difference(fabric, capsys):
     assert run_tool(fabric, "apply", capsys=capsys)[0] == 0
+    old = fabric.notebooks[1]["id"]
     fabric.notebooks[1]["id"] = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
     code, text = run_tool(fabric, "show", capsys=capsys)
-    assert "The action does not run the notebook 12_send_edge_command of this workspace" in text and "apply once more" in text
+    assert f"The action names item {old} of this workspace, which is not the notebook 12_send_edge_command as it is there now" in text
+    assert "A notebook that was deleted and imported again has a new id" in text and "run this script without --show" in text
+    assert "another workspace" not in text
+
+
+def test_an_action_on_an_item_of_another_workspace_is_named_as_that(fabric, capsys):
+    """27 November 2026: the action had been added in the portal, whose list offers the notebooks of every workspace a
+    person can open, and it named a notebook that was not this workspace's. The words then spoke of a notebook imported
+    again, which it was not; a command through such an action goes to the other workspace's edge."""
+    assert run_tool(fabric, "apply", capsys=capsys)[0] == 0
+    action = next(a for a in fabric.document["configuration"]["actions"].values() if a.get("displayName") == "Curtail turbine")
+    action["connection"].update(jobWorkspaceId="77777777-7777-4777-8777-777777777777", jobArtifactId="0a0b0c0d-0000-4000-8000-000000000000")
+    code, text = run_tool(fabric, "show", capsys=capsys)
+    assert ("The action runs an item of another workspace (workspace 77777777-7777-4777-8777-777777777777, item "
+            "0a0b0c0d-0000-4000-8000-000000000000), not the notebook 12_send_edge_command of this one") in text
+    assert "a command it sends would go to that workspace's edge" in text and "choosing this workspace first" in text
+    assert "imported again" not in text
 
 
 def test_a_definition_this_tool_cannot_read_is_not_written_over(fabric, capsys):

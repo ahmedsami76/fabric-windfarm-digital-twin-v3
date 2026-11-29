@@ -245,6 +245,8 @@ Three levels of evidence, kept apart on purpose.
 
 **Phase 5.** 5a and 5b ran on the tenant on 24 November 2026 and were reported as working; I saw the outputs of four steps of 5b and none of 5a's working run. 5c was built and run on 25 November: its steps 1 to 5 were seen working in the twin, its step 6 has not run. [the Phase 5 log of the earlier repository](06-lineage.md#where-the-records-are) is the record, with what was seen, what was reported and what is unproven for each of the three.
 
+**This repository, with the runner.** Version 3.0.3 was deployed on a tenant on 27 November 2026: one deployment from nothing, Phases 1 to 4 and the provisioning of Phase 5, 49 of 49 steps, and that evening the agent's proposal, an approval in Teams, the command at the edge and the card in the twin. [validation-log.md](validation-log.md#the-first-deployment-on-a-tenant-27-november-2026) has what was seen, stop by stop, and [15-deployment-runner.md](15-deployment-runner.md#what-has-been-proven-where) what has been proven where. What version 3.0.4 changed after that run is tested offline only.
+
 **Not tested.** The upgrade of a running deployment as one sequence; `infra/rebuild-env.sh` against Azure; a successful `az iot ops delete` through the clean-up script; stopping and restarting the VM and the capacity; the checks added after the second run, against Azure; the just-in-time request of `vm.sh`. Not confirmed: the KQL added since the first run, in an Eventhouse.
 
 [the Phase 1 log of the earlier repository](06-lineage.md#where-the-records-are) has the obstacles of the live run and what was changed for each. Expect to meet a few more when you run the new parts for the first time; [troubleshooting.md](troubleshooting.md) covers the likely places.

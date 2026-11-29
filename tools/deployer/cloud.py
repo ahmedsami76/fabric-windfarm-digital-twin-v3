@@ -498,10 +498,17 @@ def run_notebook(ctx, workspace_id: str, notebook_id: str, name: str, parameters
         elif not job and not again:
             active = [one for one in fabric.listing(base) if one.get("status") in ("NotStarted", "InProgress")]
             if active:
+                # On 27 November 2026 this was a notebook opened in the browser and run with Run all: Fabric lists the
+                # session as a run in progress for as long as the tab is open, and three applies in a row ended here.
                 raise Blocked(f"A run of {name} is under way in Fabric that this deployment has no record of: {_runs(active)}.",
-                              "Wait for it to end, or cancel it in Fabric (the notebook, Run history), and run the same apply again.\n"
-                              f"If it is a run an apply of yours started:   --adopt-job {step}={active[0].get('id')}\n"
-                              "The runner does not take a run it did not start for this step's.")
+                              f"If you opened {name} in the browser and ran it: that is this run, and it lasts for as long as the "
+                              "notebook's session is open. End it: in the notebook, Stop session; or in Fabric, Monitor, the row of "
+                              "this notebook with the status In progress, Cancel. Then close the notebook's tab.\n"
+                              "If somebody else or a schedule started it: wait for it to end.\n"
+                              "Then run the same apply again. An apply before the run has ended stops here again.\n"
+                              f"Only if an apply of yours started it and was cut off:   --adopt-job {step}={active[0].get('id')}\n"
+                              "Never for a run started by hand: it was not given this step's values, and its result is not this "
+                              "step's. The runner does not take a run it did not start for this step's.")
         if not job:
             # The intent first: if this process ends before Fabric's answer is written down, the next apply knows.
             ctx.state.set_pending(step, "job", {"intent": "run", "notebook": name, "at": ctx.state.stamp()})

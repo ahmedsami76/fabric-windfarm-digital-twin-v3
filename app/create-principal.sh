@@ -25,11 +25,10 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # The app's folder: APP_DIR when it is given; else the one beside this script, which a deployment by hand has; else the
-# folder of the deployment tools/deploy.py is working on, .deploy/<suffix>/app/windfarm-twin.
+# folder of the deployment whose settings are in use, .deploy/<suffix>/app/windfarm-twin. That is decided below, once
+# the settings are known: until version 3.0.4 it went by .deploy/current also when ENV_FILE named another deployment,
+# and would then have handed one deployment's secret to the app folder of another.
 APP="${APP_DIR:-$HERE/windfarm-twin}"
-if [[ -z "${APP_DIR:-}" && ! -d "$APP" && -f "$HERE/../.deploy/current" ]]; then
-  APP="$HERE/../.deploy/$(tr -d '[:space:]' < "$HERE/../.deploy/current")/app/windfarm-twin"
-fi
 # The workspace's name: FABRIC_WORKSPACE_NAME when it is given, else what the settings file says (the one ENV_FILE names,
 # else config/demo.env, else the settings of the deployment tools/deploy.py is working on), else the name of the guides.
 SETTINGS="${ENV_FILE:-$HERE/../config/demo.env}"
@@ -49,6 +48,9 @@ WORKSPACE_NAME="${WORKSPACE_NAME:-WindFarmDigitalTwin}"
 # deployment when the settings have one.
 SUFFIX=""
 if [[ -f "$SETTINGS" ]]; then SUFFIX="$(sed -n 's/^DEPLOYMENT_SUFFIX="\([^"]*\)".*/\1/p' "$SETTINGS" | head -n 1)"; fi
+if [[ -z "${APP_DIR:-}" && ! -d "$APP" && -n "$SUFFIX" && -d "$HERE/../.deploy/$SUFFIX" ]]; then
+  APP="$HERE/../.deploy/$SUFFIX/app/windfarm-twin"
+fi
 NAME="${PRINCIPAL_NAME:-windfarm-twin-eventhouse-reader${SUFFIX:+-$SUFFIX}}"
 DATABASE_NAME="WindFarmEH"
 FABRIC="https://api.fabric.microsoft.com"

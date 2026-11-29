@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from deploy_fakes import APP_KINDS, CONNECTION, KEY, FakeAz, FakeFabric, FakeKusto, FakeOneLake, FakeShell, World  # noqa: E402
-from deployer import cli, core, deployments, names, ready, steps  # noqa: E402
+from deployer import cli, core, deployments, names, ready, steps, steps_later  # noqa: E402
 from deployer.cloud import CloudError, run_notebook  # noqa: E402
 
 ROLES, SETTINGS = "--approve-role-changes", "phase1.tenant_settings"
@@ -171,7 +171,13 @@ def test_phase_1_runs_to_its_gates_and_says_what_was_measured(deployed):
     world, text = deployed.world, deployed.last
     assert "provisioned   yes: " in text and "demo-ready    yes: Eventhouse, measured now" in text and "Lakehouse tables populated" in text
     assert "688 readings from 12 turbines in the last 5 minutes, the newest 38 s old" in text
-    assert "Lakehouse: 2 tables with rows; TurbineTelemetry newest 6.5 min old" in text
+    # a site without a fault has raised no alarm: AlarmEvents is read, found empty, and that is no failure (27 November 2026)
+    assert "Lakehouse: 20 tables with rows; AlarmEvents readable and empty, as on a site without an alarm; TurbineTelemetry newest 6.5 min old" in text
+    gate = next(job for jobs in world.jobs.values() for job in jobs if job["notebook"] == "90_deployment_gate")
+    asked = {check["table"]: check for check in json.loads(gate["parameters"]["checks"]["value"])}
+    assert asked["AlarmEvents"]["min_rows"] == 0 and asked["TurbineTelemetry"]["min_rows"] == 1 and "TurbineStateChanges" not in asked
+    assert all(check["min_rows"] == 1 for table, check in asked.items() if table != "AlarmEvents")
+    assert re.fullmatch(r"[0-9a-f]{12}", gate["parameters"]["run"]["value"]) and world.gate_result["run"] == gate["parameters"]["run"]["value"]
     ws = world.workspaces[0]
     assert ws["capacityId"] == "cap-0001" and deployed.cfg["DEPLOYMENT_SUFFIX"] in ws["description"]
     kinds = sorted((entry["type"], entry["displayName"]) for entry in world.items[ws["id"]])
@@ -433,6 +439,49 @@ def test_something_removed_behind_the_runners_back_is_drift_and_needs_a_new_appr
     assert lakehouse and deployed.apply(ROLES)[0] in (0, core.EXIT_BLOCKED)       # approved again, the runner rebuilds what it can
 
 
+def test_a_refused_apply_says_the_difference_as_what_to_do_about_it(deployed):
+    """27 November 2026, three refusals in one afternoon: an approval added at the apply that the plan was made without;
+    an agent stopped in the portal between plan and apply; and an identifier of an earlier plan, typed again and again.
+    Each was told the difference as a row of the plan's record, which is exact and does not say what to do."""
+    world, ws = deployed.world, deployed.world.workspaces[0]["id"]
+    without = deployed.plan()
+    code, text = deployed.run("apply", "--approve", without, ROLES)
+    assert code == core.EXIT_REFUSED and "this apply carries --approve-role-changes, and the plan was made without it" in text
+    assert "approvals_and_opt_ins: was" not in text and "make the plan with it" in text
+    assert "run the apply line it prints as it stands: an identifier from an earlier plan is refused in the same way" in text
+    code, text = deployed.run("apply", "--approve", deployed.plan(ROLES))
+    assert code == core.EXIT_REFUSED and "the plan was made with --approve-role-changes, and this apply leaves it out" in text
+    code, text = deployed.run("apply", "--approve", deployed.plan(ROLES, "--allow-preview", "ontology"), ROLES)
+    assert "the plan was made with --allow-preview ontology, and this apply leaves it out" in text
+    # something changed outside the runner between plan and apply
+    old = deployed.plan(ROLES)
+    world.items[ws] = [e for e in world.items[ws] if e["displayName"] != "WindFarmLH"]
+    code, text = deployed.run("apply", "--approve", old, ROLES)
+    assert code == core.EXIT_REFUSED and "since the plan was made, something changed outside the runner at p1.lakehouse, p1.notebooks, p1.shortcuts: the plan, made again" in text
+    assert "drift: was" not in text and ".. " not in text.split("REFUSED")[1]
+    # an identifier this deployment never printed
+    code, text = deployed.run("apply", "--approve", "0123456789ab", ROLES)
+    assert code == core.EXIT_REFUSED and "This deployment has no plan 0123456789ab" in text
+
+
+def test_a_placeholder_of_the_guides_typed_as_it_stands_is_named_as_one(bench):
+    """27 November 2026: --approve PLAN, and --edge-region REGION twice, as the guide prints them. The first was answered
+    "You approved plan PLAN; what an apply would do now is plan …", the others with the list of regions."""
+    for argv, word, meaning in (
+            (("apply", "--approve", "PLAN"), "--approve PLAN", "the identifier in the last lines of the plan you read"),
+            (("plan", "--edge-region", "REGION", "--capacity", "ID"), "--edge-region REGION", "for example southcentralus"),
+            (("plan", "--capacity", "ID"), "--capacity ID", "preflight lists the ones you can use"),
+            (("status", "--deployment", "SUFFIX"), "--deployment SUFFIX", "the three characters of a deployment"),
+            (("apply", "--approve", "0123456789ab", "--app-check", "06a62e9f97d9,eventhouse,SECONDS"), "--app-check BUILD,ROUTE,SECONDS", "0123456789ab,eventhouse,40"),
+            (("apply", "--approve", "0123456789ab", "--confirm", "STEP"), "--confirm STEP", "for example phase1.tenant_settings")):
+        code, text = bench.run(*argv, as_typed=True)
+        assert code == core.EXIT_REFUSED and f"REFUSED  {word}: " in text and "stands for a value in the guides and is not one" in text, text
+        assert meaning in text and "Nothing was changed" in text and "You approved plan" not in text
+    assert bench.world.writes == [] and deployments.listed(bench.root) == []          # not even a deployment was started
+    # a value that only looks like one of the words is a value
+    assert "stands for a value" not in bench.run("plan", "--regenerate-history", "ID")[1]
+
+
 # ------------------------------------------------------------------------------------------ handing over
 WIZARD_WORDS = ("Use existing mapping", "RawEvents_mapping", "Direct ingestion")
 
@@ -507,15 +556,122 @@ def test_no_rows_after_the_wait_is_a_block_with_where_to_look_not_a_success(benc
     assert bench.apply(ROLES)[0] == 0
 
 
-def test_the_gate_notebook_decides_by_failing_and_its_reason_is_shown_without_the_token(deployed):
-    state_file = deployed.root / ".deploy" / deployed.cfg["DEPLOYMENT_SUFFIX"] / "state.json"
+def undo_gate(bench) -> None:
+    """The Lakehouse gate of Phase 1 as if it had not run yet."""
+    state_file = bench.root / ".deploy" / bench.cfg["DEPLOYMENT_SUFFIX"] / "state.json"
     state = json.loads(state_file.read_text())
     del state["steps"]["p1.gate_lakehouse"]
     state_file.write_text(json.dumps(state))
+
+
+def gate_runs(bench) -> int:
+    return sum(1 for jobs in bench.world.jobs.values() for job in jobs if job["notebook"] == "90_deployment_gate")
+
+
+def test_the_gate_notebook_decides_by_failing_and_its_reason_is_shown_without_the_token(deployed):
+    undo_gate(deployed)
     deployed.world.vm["powerState"] = "VM deallocated"        # the telemetry stops, the tables go stale
     code, text = deployed.apply(ROLES)
     assert code == core.EXIT_BLOCKED and "The gate notebook did not pass" in text and "TurbineTelemetry: 0 rows" in text
     assert not any(token in deployed.everything_written() for token in deployed.world.tokens)
+
+
+def test_a_failed_gate_names_what_it_found_and_never_sends_a_person_to_run_it_by_hand(deployed):
+    """27 November 2026: Fabric said of the failed run "System cancelled the Spark session due to statement execution
+    failures", the block passed that on and advised to open the notebook, and the notebook, run by hand, read nothing,
+    printed "passed" and left a session behind that stopped the next three applies. What it had found was in its file."""
+    undo_gate(deployed)
+    before = gate_runs(deployed)
+    deployed.world.gate_findings = [["ops_work_orders: 0 rows, expected at least 1", "ref_turbines: cannot be read (Table or view not found)"]]
+    code, text = deployed.apply(ROLES)
+    block = text.split("blocked  p1.gate_lakehouse")[1]
+    assert code == core.EXIT_BLOCKED and "It found: ops_work_orders: 0 rows, expected at least 1; ref_turbines: cannot be read" in block
+    assert "filled by a notebook the runner ran" in block and "Files/deployment/gate-phase1.json" in block
+    assert "Do not open the gate notebook and run it by hand" in block and "its last run names the table" not in block
+    assert "System cancelled the Spark session" not in block             # Fabric's line adds nothing once the cause is known
+    assert gate_runs(deployed) == before + 1                               # a table a notebook fills is not waited for
+    assert "p1.gate_lakehouse" not in {step for step, entry in deployed.state["steps"].items() if entry.get("status") == "complete"}
+    # the next apply starts another run, which passes
+    code, text = deployed.apply(ROLES)
+    assert code == 0 and "done     p1.gate_lakehouse" in text and gate_runs(deployed) == before + 2
+
+
+def test_a_gate_whose_result_file_cannot_be_read_says_so_and_guesses_nothing(deployed, monkeypatch):
+    undo_gate(deployed)
+    deployed.world.gate_findings = [["TurbineTelemetry: 0 rows, expected at least 1"]]
+    deployed.world.gate_file = False
+    before = gate_runs(deployed)
+    code, text = deployed.apply(ROLES)
+    block = text.split("blocked  p1.gate_lakehouse")[1]
+    assert code == core.EXIT_BLOCKED and "System_Cancelled_Session_Statements_Failed" in block and "result file of this run was not found" in block
+    assert "Recent runs" in block and "It found" not in block and gate_runs(deployed) == before + 1
+    # a file of an earlier run is not this run's: the name the runner gave the run is not in it
+    deployed.world.gate_file = True
+    deployed.world.gate_findings = [["AssetRegistry: 0 rows, expected at least 1"]]
+    monkeypatch.setattr(FakeOneLake, "read", lambda self, ws, item, path: json.dumps({**self.w.gate_result, "run": "an-earlier-run"}).encode())
+    code, text = deployed.apply(ROLES)
+    assert code == core.EXIT_BLOCKED and "result file of this run was not found" in text and "AssetRegistry" not in text
+
+
+def test_a_first_write_to_onelake_that_is_late_is_waited_for_and_the_gate_run_again(deployed):
+    """Asked for on 27 November 2026: "if there are multiple timely failures why don't we implement a wait and retry logic?"
+    Where waiting can help, and only there: tables the Eventhouse writes to OneLake."""
+    undo_gate(deployed)
+    world, before, clock = deployed.world, gate_runs(deployed), deployed.now[0]
+    world.gate_findings = [["WeatherObservations: 0 rows, expected at least 1", "EdgeHeartbeats: cannot be read (Table or view not found)"],
+                           ["EdgeHeartbeats: 0 rows, expected at least 1"]]
+    code, text = deployed.apply(ROLES)
+    assert code == 0 and "done     p1.gate_lakehouse" in text, text[-1500:]
+    assert gate_runs(deployed) == before + 3 and deployed.now[0] - clock >= 2 * steps.GATE_PAUSE
+    assert "the gate found: WeatherObservations: 0 rows, expected at least 1; EdgeHeartbeats: cannot be read" in text
+    assert f"waiting {steps.GATE_PAUSE} s, then the gate runs again (run 2 of 3)" in text and "(run 3 of 3)" in text
+    # three runs and no more: then it is a person's, with what the last run found and what to look at
+    undo_gate(deployed)
+    world.gate_findings = [["EdgeHeartbeats: 0 rows, expected at least 1"]] * 5
+    before = gate_runs(deployed)
+    code, text = deployed.apply(ROLES)
+    block = text.split("blocked  p1.gate_lakehouse")[1]
+    assert code == core.EXIT_BLOCKED and gate_runs(deployed) == before + steps.GATE_RUNS
+    assert "It found: EdgeHeartbeats: 0 rows, expected at least 1 (in 3 runs, 300 s apart)" in block
+    assert "'EdgeHeartbeats | count' says whether the Eventhouse itself has rows" in block and "bash infra/vm.sh status" in block
+    # a table of the history beside it: time does not fill that one, so nothing is waited for
+    undo_gate(deployed)
+    world.gate_findings = [["EdgeHeartbeats: 0 rows, expected at least 1", "ops_alarm_log: 0 rows, expected at least 1"]]
+    before = gate_runs(deployed)
+    code, text = deployed.apply(ROLES)
+    assert code == core.EXIT_BLOCKED and gate_runs(deployed) == before + 1 and "the gate runs again" not in text
+    world.gate_findings = []
+
+
+def test_a_notebook_somebody_opened_and_ran_is_named_as_what_stands_in_the_way(deployed):
+    """27 November 2026: the gate notebook, opened in the browser and run with Run all, stayed "in progress" for as long
+    as its tab was open. Three applies ended at it; the block offered --adopt-job first."""
+    undo_gate(deployed)
+    world, ws = deployed.world, deployed.world.workspaces[0]["id"]
+    notebook = world.find(ws, "Notebook", "90_deployment_gate")
+    world.jobs.setdefault(notebook["id"], []).append({"id": "by-hand-1", "status": "InProgress", "polls": -10 ** 6, "notebook": "90_deployment_gate",
+                                                    "parameters": None, "startTimeUtc": "2026-11-27T19:07:46"})
+    before = gate_runs(deployed)
+    code, text = deployed.apply(ROLES)
+    block = text.split("blocked  p1.gate_lakehouse")[1]
+    assert code == core.EXIT_BLOCKED and "by-hand-1 (InProgress" in block
+    assert block.index("If you opened 90_deployment_gate in the browser and ran it") < block.index("--adopt-job")
+    assert "Stop session" in block and "Monitor" in block and "Never for a run started by hand" in block
+    assert gate_runs(deployed) == before                    # no second run beside the one that is under way
+    # the person ends the session: the same apply starts the gate, with its own values
+    world.jobs[notebook["id"]][-1]["status"] = "Cancelled"
+    code, text = deployed.apply(ROLES)
+    assert code == 0 and gate_runs(deployed) == before + 1 and "done     p1.gate_lakehouse" in text
+
+
+def test_a_script_on_the_edge_is_started_as_one_that_may_be_sent_again(deployed):
+    """27 November 2026: one call through the VM agent got no answer, and the apply ended on a script that skips what is
+    there. The runner starts only such scripts on the VM, and says so to the script that sends them (infra/vm.sh)."""
+    sent = [(command, env) for command, env in deployed.world.script_envs if "infra/vm.sh ssh bash" in command]
+    assert {command.split()[-1] for command, _ in sent} == {"./edge/scripts/02-prepare-host.sh", "./edge/scripts/03-arc-enable.sh",
+                                                           "./edge/scripts/05-deploy-simulator.sh", "./edge/scripts/07-sync-reference-data.sh"}
+    assert all(env.get("VM_RUN_REPEATABLE") == "1" for _, env in sent)
+    assert not any("VM_RUN_REPEATABLE" in env for command, env in deployed.world.script_envs if "infra/vm.sh ssh bash" not in command)
 
 
 def later(bench, *options, confirm=()):
@@ -597,10 +753,17 @@ def test_the_lakehouse_route_that_is_only_behind_blocks_with_what_was_seen_on_th
                        ("DataAgent", "WindFarmDataAgent"), ("OperationsAgent", "WindFarmGearboxWatch")):
         world.add_item(ws, kind, name)
     world.sql_route = {"rows": 0, "turbines": 0, "newest_minutes": None}
+    probes = lambda: world.shell_calls.count("node app/probe-lakehouse-route.mjs")          # noqa: E731
     code, text = later(deployed, confirm=["p2.acceptance", "phase3.tenant_settings", "phase4.tenant_settings"])
     assert code == core.EXIT_BLOCKED and "blocked  p4.gate_data_route" in text and "only behind" in text
-    world.sql_route = {"rows": 7548, "turbines": 12, "newest_minutes": 2.0}
-    assert later(deployed)[0] == 0
+    # the question that finds nothing is what wakes the endpoint: it is asked three times, two minutes apart, and no more
+    assert probes() == steps_later.ROUTE_PROBES == 3 and "asking again in 120 s (2 of 3)" in text and "(3 of 3)" in text
+    assert "found no telemetry in the last 60 minutes, 3 times in 240 seconds" in text and "Refresh brings it up to date" in text
+    # an endpoint that has caught up by the second question: no block, and no third question
+    world.sql_route, world.sql_route_behind, asked, clock = {"rows": 7548, "turbines": 12, "newest_minutes": 2.0}, 1, probes(), deployed.now[0]
+    code, text = later(deployed)
+    assert code == 0 and probes() == asked + 2 and "asking again in 120 s (2 of 3)" in text and "(3 of 3)" not in text
+    assert deployed.now[0] - clock >= steps_later.ROUTE_PAUSE and "done     p4.gate_data_route: SQL probe with the operator's token: 7548 rows" in text
 
 
 def test_with_the_opt_ins_the_runner_tries_the_notebooks_itself_and_falls_back_to_the_person(deployed):
@@ -747,7 +910,9 @@ def gate_logic():
     return ["".join(cell["source"]) for cell in notebook["cells"] if cell["cell_type"] == "code"]
 
 
-def test_the_gate_notebook_fails_for_an_empty_a_stale_and_an_unreadable_table():
+def test_the_gate_notebook_fails_for_an_empty_a_stale_and_an_unreadable_table(monkeypatch):
+    import contextlib
+    import types
     from datetime import datetime, timedelta, timezone
     now = datetime(2026, 11, 25, 9, 0, tzinfo=timezone.utc)
 
@@ -782,6 +947,36 @@ def test_the_gate_notebook_fails_for_an_empty_a_stale_and_an_unreadable_table():
     assert len(result["failures"]) == 3 and "stale: the newest row is 180.0 minutes old" in result["failures"][1]
     assert "raise RuntimeError" in verdict and "Files/deployment/gate-" in verdict
     assert scope["run_checks"](Spark(), [dict(table="good", **live)], now)["failures"] == []
+    # a table that a site in good order leaves empty has to be readable, and need not hold a row (27 November 2026)
+    quiet = scope["run_checks"](Spark(), [{"table": "empty", "min_rows": 0}, {"table": "missing", "min_rows": 0}], now)
+    assert quiet["tables"][0]["rows"] == 0 and quiet["failures"] == ["missing: cannot be read ([TABLE_OR_VIEW_NOT_FOUND] missing)"]
+
+    # the notebook from its first cell to its last, with the values a job is given
+    written = {}
+    stand_in = types.ModuleType("notebookutils")
+    stand_in.fs = types.SimpleNamespace(put=lambda path, text, overwrite: written.update({path: json.loads(text)}))
+    monkeypatch.setitem(sys.modules, "notebookutils", stand_in)
+
+    def run_all(checks, label="phase1", run="0a1b2c3d4e5f"):
+        said, scope = io.StringIO(), {"spark": Spark()}
+        exec(parameters, scope)
+        scope.update(checks=json.dumps(checks), label=label, run=run)
+        with contextlib.redirect_stdout(said):
+            exec(logic, scope)
+            exec(verdict, scope)
+        return said.getvalue()
+
+    said = run_all([{"table": "good"}, {"table": "empty", "min_rows": 0}])
+    assert "Deployment gate passed: 2 tables read." in said
+    assert written["Files/deployment/gate-phase1.json"]["run"] == "0a1b2c3d4e5f"       # how the runner knows the file is this run's
+    with pytest.raises(RuntimeError, match="empty: 0 rows, expected at least 1"):
+        run_all([{"table": "good"}, {"table": "empty"}], run="ffffffffffff")
+    kept = written["Files/deployment/gate-phase1.json"]                               # written before the notebook fails
+    assert kept["failures"] == ["empty: 0 rows, expected at least 1"] and kept["run"] == "ffffffffffff"
+    # opened in the browser and run as it stands, it has no list: it must not say "passed" (it did, on 27 November 2026)
+    said = run_all([], label="manual", run="")
+    assert "passed" not in said and "No list of tables was given, so nothing was read" in said
+    assert written["Files/deployment/gate-manual.json"]["tables"] == []
 
 
 def test_the_generated_and_copied_texts_are_what_they_are_copies_of():
@@ -901,6 +1096,158 @@ def test_status_shows_the_checkpoint_and_the_freshness_of_now_and_changes_nothin
     assert "provisioned   no: 25 of 33 steps complete; next: p2.prepared_views" in text
     assert re.search(r"demo-ready    no\n\s+- not everything is provisioned", text) and "demo-ready    yes" not in text
     assert "what holds: Eventhouse, measured now" in text and deployed.world.writes == writes
+
+
+def test_status_without_an_option_speaks_of_what_the_last_plan_covered(deployed):
+    """Until version 3.0.4 a status that named no phase spoke of Phase 1: a deployment that stood complete up to Phase 4
+    read "25 of 25 steps complete", and the whole of it was only shown with every option of its plan typed again."""
+    writes, me = list(deployed.world.writes), deployed.suffix
+    text = deployed.run("status")[1]
+    digest = deployed.state["last_plan"]
+    assert f"Scope: that of this deployment's last plan ({digest}): up to phase1." in text and "25 of 25 steps complete" in text
+    # the next plan goes further, and from then on a bare status speaks of that
+    options = ("--allow-preview", "data-agent-sdk", PHASE5)
+    wider = deployed.plan(ROLES, "--up-to", "phase4", *options)
+    text = deployed.run("status")[1]
+    assert f"Scope: that of this deployment's last plan ({wider}): up to phase4, with Phase 5." in text
+    assert "p5b.agent" in text and "p4.deploy" in text and re.search(r"provisioned   no: 25 of \d+ steps complete; next: p2\.", text)
+    assert f"Where deployment {me} stands, up to phase4:" in text
+    # it is the plan's own catalogue: the step a preview adds is there with the preview and not without it
+    assert "p3.data_agent" in text and "p3.operations_agent_item" not in text
+    # not provisioned: the line that goes on is the apply line of that plan, as the plan printed it
+    line = f"python3 tools/deploy.py apply --deployment {me} --approve {wider} --up-to phase4 --approve-role-changes --allow-preview data-agent-sdk {PHASE5}"
+    assert f"To go on: the apply line of the last plan, {wider}, as that plan printed it." in text and f"\n  {line}\n" in text
+    assert line in deployed.run("plan", ROLES, "--up-to", "phase4", *options)[1]
+    # an option of scope given with status is taken as it is, as before
+    text = deployed.run("status", "--up-to", "phase1")[1]
+    assert "Scope: that of" not in text and "25 of 25 steps complete" in text and "p2." not in text
+    text = deployed.run("status", "--up-to", "phase2")[1]
+    assert "Scope: that of" not in text and "provisioned   no: 25 of 33 steps complete" in text
+    assert "To go on: a plan with these options, and the apply line it prints:" in text
+    assert f"\n  python3 tools/deploy.py plan --deployment {me} --up-to phase2\n" in text
+    assert deployed.world.writes == writes                                  # status changed nothing, whatever it spoke of
+
+
+def test_a_status_before_any_plan_speaks_of_phase_1(bench):
+    bench.run("preflight")
+    code, text = bench.run("status")
+    assert code == 0 and "Scope: that of" not in text and f"Where deployment {bench.suffix} stands, up to phase1:" in text
+    assert "By hand, for this deployment" not in text                         # no VM yet: no script of it to name
+
+
+def test_status_lists_the_scripts_of_a_session_with_this_deployments_settings_in_front(deployed):
+    """Stopping the VM, starting it and looking at the simulator are a person's, between two sessions. Typed from a guide
+    they carried a word to replace, or nothing, and then went by whichever deployment the folder called current."""
+    text = deployed.run("status")[1]
+    settings = f"ENV_FILE=.deploy/{deployed.suffix}/demo.env"
+    block = text.split("By hand, for this deployment, each line as it is typed:")[1].split("\n\n")[0]
+    for line in ("bash infra/vm.sh status", "bash infra/vm.sh stop", "bash infra/vm.sh start"):
+        assert f"\n  {settings} {line}\n" in block
+    # and the one line that makes a terminal this deployment's, for the scripts the guides write without anything in front
+    assert f"\n  export ENV_FILE={deployed.root / '.deploy' / deployed.suffix / 'demo.env'}\n" in block
+    # nothing to replace; removing stays out of the runner; and so does the tool that sets wind, faults and limits
+    assert "SUFFIX" not in block and "99-cleanup" not in text and "simctl" not in text and "inject" not in text
+    assert not any("vm.sh stop" in call or "vm.sh start" in call for call in deployed.world.shell_calls)     # named, not run
+
+
+def test_every_stop_of_an_apply_ends_with_the_line_to_run_next(deployed):
+    """27 November 2026, asked three times in one deployment: "ok what's next?". And three refusals of that day came from
+    lines put together by hand. An apply now ends with the command that comes next, with this deployment's values in it."""
+    me = deployed.suffix
+    # Phase 1 is complete: the plan of the phases after it, as it is typed, and the same with the two previews
+    code, text = deployed.apply(ROLES)
+    assert code == 0 and "provisioned   yes: 25 of 25" in text
+    tail = text.rsplit("\n  demo-ready ", 1)[1]
+    assert "Further, when you want it: Phases 2 to 4. Run this plan, read it, and run the apply line it prints as it stands:" in tail
+    assert f"\n  python3 tools/deploy.py plan --deployment {me} --up-to phase4 --approve-role-changes\n" in tail
+    assert f"\n  python3 tools/deploy.py plan --deployment {me} --up-to phase4 --approve-role-changes --allow-preview data-agent-sdk --allow-preview operations-agent\n" in tail
+    # a block that is a statement of yours: the same line with the confirmation at its end
+    options = ("--allow-preview", "data-agent-sdk", *AGENT)
+    digest = deployed.plan(ROLES, "--up-to", "phase4", *options)
+    line = f"python3 tools/deploy.py apply --deployment {me} --approve {digest} --up-to phase4 --approve-role-changes --allow-preview data-agent-sdk --allow-preview operations-agent"
+    code, text = deployed.run("apply", "--approve", digest, ROLES, "--up-to", "phase4", *options)
+    assert code == core.EXIT_BLOCKED and "blocked  phase3.tenant_settings" in text
+    assert text.rstrip().endswith("Next: what the block above says. Then this line, which ends with your word that the step is done:\n"
+                                  f"  {line} --confirm phase3.tenant_settings")
+    # a block that is something to do: the same line, as it stands
+    code, text = deployed.run("apply", "--approve", digest, ROLES, "--up-to", "phase4", *options, "--confirm", "phase3.tenant_settings")
+    assert code == core.EXIT_BLOCKED and "blocked  p3.operations_agent_item" in text
+    assert text.rstrip().endswith(f"Next: what the block above says. Then this line again, as it stands:\n  {line}")
+    assert deployed.run(*line.split()[2:])[0] == core.EXIT_BLOCKED            # the printed line is a command the runner takes
+    # the person makes the agent; the tenant setting of Phase 4 is the next statement of theirs
+    portal_agent(deployed, playbook={"RuleDefinitions": [{}, {}, {}]}, shouldRun=True)
+    code, text = deployed.run(*line.split()[2:])
+    assert code == core.EXIT_BLOCKED and text.rstrip().endswith(f"  {line} --confirm phase4.tenant_settings")
+    code, text = deployed.run(*line.split()[2:], "--confirm", "phase4.tenant_settings")
+    assert code == 0, text[-1500:]
+    # Phases 1 to 4 are complete: Phase 5 is named as what it is, off unless asked for, with its plan line
+    tail = text.rsplit("\n  demo-ready ", 1)[1]
+    assert "Further, when you want it: Phase 5, a command from Fabric back to the edge, off unless you ask for it." in tail
+    assert "Leave the operations agent as it is until the apply of this plan stops at p5b.agent" in tail
+    assert f"\n  python3 tools/deploy.py plan --deployment {me} --up-to phase4 --approve-role-changes --allow-preview data-agent-sdk --allow-preview operations-agent {PHASE5}\n" in tail
+    assert "--confirm" not in tail.split("Further, when you want it")[1]      # nothing is confirmed for the reader
+    # no line of all this holds a word to replace
+    for word in ("SUFFIX", "PLAN", "REGION", " ID"):
+        assert word not in tail.split("Further, when you want it")[1]
+    # provisioned is not demo-ready: what a person can give for it, each as a whole line, before what goes further
+    build = re.search(r"--app-check ([0-9a-f]{12}),eventhouse,SECONDS", tail)[1]
+    assert tail.index("Next, for demo-ready, each when you have it:") < tail.index("Further, when you want it")
+    assert f"  the operations agent's message, once you have seen it in Teams:\n    {line} --confirm p3.agent_message\n" in tail
+    assert "SECONDS is the age of the newest reading it shows on that route, as a number:\n" f"    {line} --app-check {build},eventhouse,SECONDS\n" in tail
+    # the word typed as it stands is refused and explained; with the number it is taken, and the line for it is gone
+    code, text = deployed.run(*line.split()[2:], "--app-check", f"{build},eventhouse,SECONDS")
+    assert code == core.EXIT_REFUSED and "stands for a value in the guides and is not one" in text
+    code, text = deployed.run(*line.split()[2:], "--app-check", f"{build},eventhouse,40")
+    tail = text.rsplit("\n  demo-ready ", 1)[1]
+    assert code == 0 and "--app-check" not in tail and "Next, for demo-ready:\n  the operations agent's message" in tail
+    code, text = deployed.run(*line.split()[2:], "--confirm", "p3.agent_message")
+    assert code == 0 and "demo-ready    yes" in text and "Next, for demo-ready" not in text and "Further, when you want it: Phase 5" in text
+    # status says the same, with the apply line of the last plan
+    wall = deployed.wall[0]
+    deployed.wall[0] += 13 * 3600                                             # the check was read more than twelve hours ago
+    text = deployed.run("status")[1]
+    assert "Next, for demo-ready:\n  the twin's connection check" in text and f"    {line} --app-check {build},eventhouse,SECONDS\n" in text
+    deployed.wall[0] = wall
+
+
+def test_a_step_that_failed_ends_with_the_same_line_and_a_refused_apply_with_the_plan_to_make(bench):
+    digest = bench.plan(ROLES)
+    line = f"python3 tools/deploy.py apply --deployment {bench.suffix} --approve {digest} --approve-role-changes"
+    bench.world.fail_script = "infra/01-create-edge-vm.sh"
+    code, text = bench.run("apply", "--approve", digest, ROLES, "--confirm", SETTINGS)
+    assert code == core.EXIT_FAILED and "FAILED   p1.edge_vm" in text
+    assert text.rstrip().endswith(f"Next: repair what the lines above name. Then this line again, as it stands:\n  {line}")
+    bench.world.fail_script = ""
+    # something still running in Fabric: the same line, later. The confirmation was kept and is not asked for twice
+    bench.world.slow = {"eventhouse"}
+    code, text = bench.run("apply", "--approve", digest, ROLES)
+    assert code == core.EXIT_RUNNING and text.rstrip().endswith(f"Next: nothing but to wait. In a few minutes, this line again, as it stands:\n  {line}")
+    next(iter(bench.world.operations.values()))["finish"] = True
+    bench.world.slow = set()
+    # an approval added to the line makes another plan of it: the refusal ends with the plan to run, written out
+    code, text = bench.run("apply", "--approve", digest, "--confirm", SETTINGS)
+    assert code == core.EXIT_REFUSED and "the plan was made with --approve-role-changes, and this apply leaves it out" in text
+    assert text.rstrip().endswith(f"That plan:\n  python3 tools/deploy.py plan --deployment {bench.suffix}")
+    code, text = bench.run("apply", "--approve", "0123456789ab", ROLES, "--up-to", "phase2")
+    assert code == core.EXIT_REFUSED and text.rstrip().endswith(f"That plan:\n  python3 tools/deploy.py plan --deployment {bench.suffix} --up-to phase2 --approve-role-changes")
+
+
+def test_a_plan_that_covers_less_than_the_one_before_it_says_so_with_the_line_of_the_wider_one(deployed):
+    """An update of the repository costs one new plan. Typed without its options, that plan covers Phase 1 only, its apply
+    finds everything done, and what the update was for, a new build of the app for instance, stays undone."""
+    me, options = deployed.suffix, ("--allow-preview", "data-agent-sdk", PHASE5)
+    assert "covers less than" not in deployed.run("plan", ROLES)[1]                     # the same scope again: nothing to say
+    wide = deployed.run("plan", ROLES, "--up-to", "phase4", *options)[1]
+    assert "covers less than" not in wide                                              # wider: nothing to say
+    text = deployed.run("plan", ROLES)[1]
+    assert "This plan covers less than the one before it, which went up to phase4, with Phase 5." in text
+    assert text.rstrip().endswith(f"python3 tools/deploy.py plan --deployment {me} --up-to phase4 --approve-role-changes --allow-preview data-agent-sdk {PHASE5}")
+    # and the plan itself is still the plan that was asked for
+    assert f"python3 tools/deploy.py apply --deployment {me} --approve {deployed.state['last_plan']} --approve-role-changes\n" in text
+    # Phase 5 left out is less too
+    deployed.run("plan", ROLES, "--up-to", "phase4", *options)
+    text = deployed.run("plan", ROLES, "--up-to", "phase4", "--allow-preview", "data-agent-sdk")[1]
+    assert "This plan covers less than the one before it, which went up to phase4, with Phase 5." in text
 
 
 def test_a_deployment_that_has_its_resource_group_is_not_moved_by_an_option(deployed):
@@ -1269,7 +1616,9 @@ def test_preflight_shows_no_plan_to_approve(bench):
     """The second issue ended preflight with `Plan a45d1f787e4f`, which no apply would have taken."""
     text = bench.run("preflight", "--up-to", "phase4")[1]
     assert not re.search(r"^Plan ", text, re.M) and not re.search(r"--approve [0-9a-f]{12}", text)
-    assert "Preflight is not a plan. The plan to read and approve: python3 tools/deploy.py plan --up-to phase4" in text
+    # the plan to make is written out with this deployment in it, and says what the approval in it is for
+    assert f"Preflight is not a plan. The plan to read and approve:\n  python3 tools/deploy.py plan --deployment {bench.suffix} --up-to phase4 --approve-role-changes\n" in text
+    assert "--approve-role-changes in that line allows the role assignments the plan lists" in text
     assert re.search(r"^Plan \w{12}$", bench.run("plan", "--up-to", "phase4")[1], re.M)
 
 
@@ -1401,7 +1750,8 @@ def test_in_a_terminal_plan_asks_which_capacity_and_takes_the_one_picked(bench):
     assert set(made) == {"region", "capacity", "workspace"}
     digest = re.search(r"^Plan (\w+)$", text, re.M)[1]
     assert f"  python3 tools/deploy.py apply --deployment {bench.suffix} --approve {digest} --approve-role-changes\n" in text
-    assert "Add --confirm phase1.tenant_settings when that step of yours is done." in text
+    assert ("When phase1.tenant_settings, a step of yours, is done, the same line with your word for it at its end:\n"
+            f"  python3 tools/deploy.py apply --deployment {bench.suffix} --approve {digest} --approve-role-changes --confirm phase1.tenant_settings\n") in text
     # asked once: the next plan asks nothing and is the same plan
     assert f"Plan {digest}" in bench.run("plan", ROLES, answers=[])[1]
     # an answer that no longer holds is asked for again, and only that one
@@ -1745,7 +2095,7 @@ def test_the_same_folder_holds_one_deployment_after_another_and_each_keeps_its_o
             "VM sizes Standard_D8s_v7 Standard_D8s_v6 (profile)") in text
     assert deployed.cfg["VM_SIZE"] == "Standard_D8s_v7 Standard_D8s_v6" and deployed.cfg["EVENTSTREAM_TOPIC"] == ""      # choices, not what was made
     assert deployed.cfg["CUSTOM_LOCATIONS_OID"] == world.custom_locations and " 0 blocked," in text
-    assert f"Also in this folder: {first} (--deployment SUFFIX)." in text
+    assert f"Also in this folder: {first} (for that one: --deployment {first})." in text      # the option as it is typed, no word to replace
     assert re.search(r"p1\.resource_group\s+will run", text) and f"rg-windfarm-edge-{second} in southcentralus  (not created yet)" in text
     assert world.writes == writes                                           # the plan of the second changed nothing
     assert {path.name: path.read_bytes() for path in (deployed.root / ".deploy" / first).iterdir() if path.is_file()} == kept      # and the first is as it was
@@ -1755,7 +2105,8 @@ def test_the_same_folder_holds_one_deployment_after_another_and_each_keeps_its_o
     # status names both; --deployment goes back to the first, which is still complete
     status = deployed.run("status")[1]
     assert f"  {first}: subscription sub-1111; resource group rg-windfarm-edge-{first} made" in status
-    assert f"  {second}: subscription sub-1111; nothing made yet   <- this one" in status
+    assert (f"  {second}: subscription sub-1111; nothing made yet (a record on this computer only: remove the folder "
+            f".deploy/{second} to forget it)   <- this one") in status
     code, text = deployed.run("plan", ROLES, "--deployment", first)
     assert deployed.suffix == first and re.search(r"p1\.resource_group\s+done", text) and " 0 for the runner," in text
     # an apply with the other deployment's plan says whose plan it is, and changes nothing
@@ -2598,7 +2949,9 @@ def test_a_confirmation_of_a_result_given_before_the_result_can_exist_does_not_c
     world, ws = deployed.world, deployed.world.workspaces[0]["id"]
     plan = deployed.run("plan", ROLES, "--up-to", "phase4", "--no-pip-jobs")[1]
     assert "--no-pip-jobs" in plan.split("To carry this plan out:")[1]      # the apply line carries what the plan was made with
-    assert "Add --confirm phase3.tenant_settings --confirm phase4.tenant_settings when that step of yours is done." in plan
+    assert "When these steps of yours are done (phase3.tenant_settings, phase4.tenant_settings), the same line with your word for each at its end." in plan
+    assert re.search(r"\n  python3 tools/deploy\.py apply --deployment \w+ --approve \w+ --up-to phase4 --approve-role-changes --no-pip-jobs "
+                     r"--confirm phase3\.tenant_settings --confirm phase4\.tenant_settings\n", plan)
     assert "--confirm p2.acceptance speaks of a result: it counts once p2.semantic_model is complete" in plan
     code, text = later(deployed, "--no-pip-jobs", "--confirm", "p3.agent_message", confirm=["p2.acceptance", "phase3.tenant_settings", "phase4.tenant_settings"])
     assert code == core.EXIT_BLOCKED and "blocked  p2.semantic_model" in text
@@ -2637,6 +2990,19 @@ AGENT = ("--allow-preview", "operations-agent")
 SETTINGS34 = ["phase3.tenant_settings", "phase4.tenant_settings"]
 
 
+def portal_agent(bench, **more) -> dict:
+    """The operations agent as a person makes it in the portal: the item, with the instructions of Phase 3 and the KQL
+    database as its data source, no playbook yet, not started."""
+    world, ws = bench.world, bench.world.workspaces[0]["id"]
+    agent = world.find(ws, "OperationsAgent", "WindFarmGearboxWatch") or world.add_item(ws, "OperationsAgent", "WindFarmGearboxWatch")
+    database = world.find(ws, "KQLDatabase", "WindFarmEH")["id"]
+    world.agents[agent["id"]] = {"configuration": {"instructions": (ROOT / "fabric" / "operations-agent" / "agent-setup.txt").read_text(encoding="utf-8"),
+                                                   "dataSources": {database: {"id": database, "type": "KustoDatabase", "workspaceId": ws}},
+                                                   "actions": {}},
+                                 "playbook": {}, "shouldRun": False, **more}
+    return world.agents[agent["id"]]
+
+
 def test_the_pip_notebooks_are_run_by_the_runner_without_an_option_and_the_data_agent_once_its_preview_is_allowed(deployed):
     world = deployed.world
     plan = deployed.run("plan", ROLES, "--up-to", "phase4")[1]
@@ -2651,32 +3017,39 @@ def test_the_pip_notebooks_are_run_by_the_runner_without_an_option_and_the_data_
     assert "07_model_acceptance ran to the end" in text and "p2.acceptance" not in deployed.state["confirmed"]     # the run is the proof
     code, text = later(deployed, "--allow-preview", "data-agent-sdk")
     assert "done     p3.data_agent" in text and "blocked  p3.operations_agent" in text
-    assert "--allow-preview operations-agent" in text                 # the hand-over names the way to less of it
+    assert "--allow-preview operations-agent" in text                 # the hand-over names what the option reads
 
 
-def test_the_operations_agent_is_created_from_its_documented_definition_and_its_playbook_and_start_stay_a_persons(deployed):
+def test_the_operations_agent_is_made_in_the_portal_and_the_runner_reads_its_playbook_and_its_start(deployed):
+    """27 November 2026, the first try on a tenant: Fabric answered the documented request to create the agent, an empty
+    playbook included, with 400 "No rule definitions available in the playbook". The runner does not send it any more.
+    The plan names the agent as a person's step before the apply; what the opt-in gives is the look at its definition."""
     world, ws = deployed.world, deployed.world.workspaces[0]["id"]
     options = ("--allow-preview", "data-agent-sdk", *AGENT)
     plan = deployed.run("plan", ROLES, "--up-to", "phase4", *options)[1]
-    assert re.search(r"p3\.operations_agent_item\s+will run", plan) and "no action, no playbook, not started" in plan
+    assert re.search(r"p3\.operations_agent_item\s+YOUR STEP", plan) and "New item, Operations agent, name WindFarmGearboxWatch" in plan
+    assert "Fabric's API takes no agent without the rules of a playbook" in plan and "will run               Operations agent" not in plan
     assert "--allow-preview operations-agent" in plan.split("To carry this plan out:")[1]
     assert re.search(r"p3\.operations_agent\s+YOUR STEP", plan)
     code, text = later(deployed, *options, confirm=SETTINGS34)
+    block = text.split("blocked  p3.operations_agent_item")[1]
+    assert code == core.EXIT_BLOCKED and "paste the text of fabric/operations-agent/agent-setup.txt" in block
+    assert not world.find(ws, "OperationsAgent", "WindFarmGearboxWatch") and not any("operationsAgents" in write for write in world.writes)
+    # the person makes it; the runner takes it, and looks for the playbook and the start
+    made = portal_agent(deployed)
+    code, text = later(deployed, *options)
     assert code == core.EXIT_BLOCKED and "done     p3.operations_agent_item" in text and "blocked  p3.operations_agent:" in text, text[-1200:]
-    assert "Generate playbook" in text and "the agent has no playbook yet" in text
-    agent = world.find(ws, "OperationsAgent", "WindFarmGearboxWatch")
-    made = world.agents[agent["id"]]                 # the pretend Fabric has already held the request to the documented form
-    assert "crosses above 4 mm/s" in made["configuration"]["instructions"] and made["shouldRun"] is False and made["playbook"] == {}
-    assert world.writes.count("POST operationsAgents WindFarmGearboxWatch") == 1
+    assert "Generate playbook" in text and "the agent has no playbook yet" in text and "The runner created" not in text
     # the person generates the playbook and does not start the agent yet; then starts it
     made["playbook"] = {"RuleDefinitions": [{}, {}, {}], "OntologyDefinitions": [{}]}
     code, text = later(deployed, *options)
     assert code == core.EXIT_BLOCKED and "the agent has a playbook with 3 rules and is not started" in text
+    assert "If you stopped it to change it for Phase 5b" not in text          # that is said in a plan of Phase 5 only
     made["shouldRun"] = True
     code, text = later(deployed, *options)
     assert "done     p3.operations_agent: operations agent WindFarmGearboxWatch: a playbook with 3 rules, started" in text
     assert "Whether its message reaches Teams, the runner cannot read" in text
-    assert world.writes.count("POST operationsAgents WindFarmGearboxWatch") == 1 and len([e for e in world.items[ws] if e["type"] == "OperationsAgent"]) == 1
+    assert not any("operationsAgents" in write for write in world.writes) and len([e for e in world.items[ws] if e["type"] == "OperationsAgent"]) == 1
     # 26 November 2026, on a tenant: three rules, and the look said "a playbook, started". The rules are a map there.
     made["playbook"] = {"RuleDefinitions": {"rule-a": {}, "rule-b": {}, "rule-c": {}}, "OntologyDefinitions": {}}
     text = later(deployed, *options)[1]
@@ -2691,20 +3064,11 @@ def test_the_operations_agent_is_created_from_its_documented_definition_and_its_
     assert re.search(r"p3\.operations_agent\s+NOT CHECKED", plan) and "its definition could not be read" in plan
 
 
-def test_a_definition_fabric_does_not_take_hands_the_agent_back_to_the_person(deployed):
-    world, ws = deployed.world, deployed.world.workspaces[0]["id"]
-    world.agent_refused = True
-    code, text = later(deployed, "--allow-preview", "data-agent-sdk", *AGENT, confirm=SETTINGS34)
-    assert code == core.EXIT_BLOCKED and "blocked  p3.operations_agent_item" in text
-    assert "Fabric did not create the operations agent from its definition" in text and "400: UnknownError" in text
-    assert "New item, Operations agent" in text and "does not try another form of the request" in text
-    assert not world.find(ws, "OperationsAgent", "WindFarmGearboxWatch")
-    # made by hand since: the runner takes it, and still looks for the playbook and the start
-    world.agent_refused = False
-    world.add_item(ws, "OperationsAgent", "WindFarmGearboxWatch")
-    code, text = later(deployed, "--allow-preview", "data-agent-sdk", *AGENT)
-    assert "done     p3.operations_agent_item" in text and "the agent has no playbook yet" in text
-    assert "POST operationsAgents WindFarmGearboxWatch" not in world.writes
+def test_without_the_opt_in_the_agent_is_one_step_and_the_runner_says_what_the_opt_in_would_read(deployed):
+    code, text = later(deployed, "--allow-preview", "data-agent-sdk", confirm=SETTINGS34)
+    block = text.split("blocked  p3.operations_agent")[1]
+    assert code == core.EXIT_BLOCKED and "p3.operations_agent_item" not in text
+    assert "With --allow-preview operations-agent the runner reads the agent's definition" in block and "create the agent" not in block
 
 
 def test_an_app_whose_script_stopped_half_way_is_not_taken_for_a_built_one(deployed):
@@ -2712,6 +3076,7 @@ def test_an_app_whose_script_stopped_half_way_is_not_taken_for_a_built_one(deplo
     there, the runner's look took them for the app, and the next apply would have deployed a half-built folder."""
     world = deployed.world
     world.scaffold_stops = 1
+    portal_agent(deployed)
     code, text = later(deployed, "--allow-preview", "data-agent-sdk", *AGENT, confirm=SETTINGS34)
     while code == core.EXIT_BLOCKED and "p3.operations_agent:" in text:        # the person's part of the agent
         agent = world.find(world.workspaces[0]["id"], "OperationsAgent", "WindFarmGearboxWatch")
@@ -2735,6 +3100,7 @@ def test_a_deployed_app_is_found_whether_the_workspace_lists_it_as_one_item_or_a
     which wanted exactly one, called the step failed."""
     world, ws = deployed.world, deployed.world.workspaces[0]["id"]
     options = ("--allow-preview", "data-agent-sdk", *AGENT)
+    portal_agent(deployed)
     code, text = later(deployed, *options, confirm=SETTINGS34)
     agent = world.find(ws, "OperationsAgent", "WindFarmGearboxWatch")
     world.agents[agent["id"]].update(playbook={"RuleDefinitions": [{}]}, shouldRun=True)
@@ -2755,6 +3121,7 @@ def test_a_deployed_app_listed_as_one_item_is_found_too(deployed):
     stray = world.add_item(world.workspaces[0]["id"], "Report", "WindFarmTwin")
     assert "app WindFarmTwin is in the workspace" not in deployed.run("plan", ROLES, "--up-to", "phase4", *options)[1]
     world.items[world.workspaces[0]["id"]].remove(stray)
+    portal_agent(deployed)
     later(deployed, *options, confirm=SETTINGS34)
     agent = world.find(world.workspaces[0]["id"], "OperationsAgent", "WindFarmGearboxWatch")
     world.agents[agent["id"]].update(playbook={"RuleDefinitions": [{}]}, shouldRun=True)
@@ -2766,14 +3133,19 @@ def test_a_probe_that_cannot_ask_is_not_called_an_endpoint_that_is_behind(deploy
     and the block advised to wait a few minutes for the SQL endpoint to catch up."""
     world, ws = deployed.world, deployed.world.workspaces[0]["id"]
     options = ("--allow-preview", "data-agent-sdk", *AGENT)
+    portal_agent(deployed)
     later(deployed, *options, confirm=SETTINGS34)
     agent = world.find(ws, "OperationsAgent", "WindFarmGearboxWatch")
     world.agents[agent["id"]].update(playbook={"RuleDefinitions": [{}]}, shouldRun=True)
     world.sql_probe_error = "the SQL driver (mssql) was not found from /somewhere/packages/functions"
+    probes = lambda: world.shell_calls.count("node app/probe-lakehouse-route.mjs")          # noqa: E731
+    asked = probes()
     code, text = later(deployed, *options)
     block = text.split("blocked  p4.gate_data_route")[1]
     assert code == core.EXIT_BLOCKED and "the SQL driver (mssql) was not found" in block
     assert "the runner's own probe failing" in block and "only behind" not in block and "run apply again in a few minutes" not in block
+    # waiting is for an endpoint that answered and found nothing: a probe that could not ask is asked once
+    assert probes() == asked + 1 and "asking again" not in text
     world.sql_probe_error, world.sql_route = "", {"rows": 0, "turbines": 0, "newest_minutes": None}
     block = later(deployed, *options)[1].split("blocked  p4.gate_data_route")[1]
     assert "found no telemetry in the last 60 minutes" in block and "only behind" in block
@@ -2818,9 +3190,52 @@ def test_the_lakehouse_probe_finds_its_driver_in_the_folder_it_is_given(tmp_path
 PHASE5 = "--enable-phase5-isolated-simulator"
 
 
+def test_a_script_named_for_the_operator_carries_the_settings_of_this_deployment():
+    """The rule by itself: the deployment's settings file goes in front of every script of the repository a line names,
+    once, and nowhere else."""
+    put = lambda text: core.by_hand(text, ".deploy/3x9/demo.env")       # noqa: E731
+    assert put("Switching it on is yours: bash infra/08-create-command-path.sh") == \
+        "Switching it on is yours: ENV_FILE=.deploy/3x9/demo.env bash infra/08-create-command-path.sh"
+    assert put("(bash infra/vm.sh status) and bash app/create-principal.sh --show") == \
+        "(ENV_FILE=.deploy/3x9/demo.env bash infra/vm.sh status) and ENV_FILE=.deploy/3x9/demo.env bash app/create-principal.sh --show"
+    # a line that says which settings already is left as it is: the hand-over to Azure Cloud Shell names a file there
+    cloud_shell = 'cd fabric-windfarm-digital-twin-v3 && ENV_FILE="$HOME/demo.env" bash infra/04-deploy-iot-operations.sh'
+    assert put(cloud_shell) == cloud_shell and put(put("bash infra/vm.sh start")) == put("bash infra/vm.sh start")
+    # another setting in front stays in front, and the line is still one command
+    assert put("COMMAND_DATAFLOW_MODE=Disabled bash infra/08-create-command-path.sh") == \
+        "COMMAND_DATAFLOW_MODE=Disabled ENV_FILE=.deploy/3x9/demo.env bash infra/08-create-command-path.sh"
+    # what runs on the VM is found there by the script that reaches the VM, and what is no script of the repository is left alone
+    assert put("bash infra/vm.sh ssh bash ./edge/scripts/simctl.sh status") == \
+        "ENV_FILE=.deploy/3x9/demo.env bash infra/vm.sh ssh bash ./edge/scripts/simctl.sh status"
+    for other in ("python3 tools/deploy.py status", "infra/04-deploy-iot-operations.sh (az iot ops init, create)", "bash ./edge/scripts/05-deploy-simulator.sh",
+                  "a rehash infra/x.sh", "docs/13-deployment-guide-phase5b.md", ""):
+        assert put(other) == other
+
+
+def test_every_script_line_the_runner_prints_names_this_deployment_and_leaves_no_word_to_fill_in(deployed):
+    """27 November 2026: a plan tried out with --new had started a second deployment, which held nothing, and made it the
+    current one of the folder. A script started by hand goes by the current one, and the runner's lines named scripts
+    without saying whose settings. They say it now, with the path as it is."""
+    options = ("--allow-preview", "data-agent-sdk", *AGENT, PHASE5)
+    started_agent(deployed, *options)
+    text = later(deployed, *options, confirm=["p5a.isolation"])[1]
+    settings = f"ENV_FILE=.deploy/{deployed.suffix}/demo.env"
+    assert "blocked  p5b.agent" in text
+    assert f"{settings} bash infra/09-remediation-agent.sh\n" in text and f"To see what it sees: {settings} bash infra/09-remediation-agent.sh --show" in text
+    assert f"Switching it on is yours: {settings} bash infra/08-create-command-path.sh" in text
+    plan = deployed.run("plan", ROLES, "--up-to", "phase4", *options)[1]
+    assert f"{settings} bash infra/08-create-command-path.sh" in plan
+    for shown in (text, plan):
+        # no script of the repository without the settings, and nothing in angle brackets or capitals to replace
+        assert not re.search(r"(?<!demo\.env )bash (infra|app)/", shown), re.search(r".{60}(?<!demo\.env )bash (infra|app)/.{40}", shown, re.S)[0]
+        assert "<this deployment" not in shown and "ENV_FILE=<" not in shown and "demo.env>" not in shown
+        assert f"{settings} {settings}" not in shown
+
+
 def started_agent(bench, *options):
     """Phases 1 to 4 with the operations agent of Phase 3 set up as a person leaves it: a playbook of three rules, started."""
     world = bench.world
+    portal_agent(bench)
     later(bench, *options, confirm=SETTINGS34)
     agent = world.find(world.workspaces[0]["id"], "OperationsAgent", "WindFarmGearboxWatch")
     world.agents[agent["id"]].update(playbook={"RuleDefinitions": {"a": {}, "b": {}, "c": {}}}, shouldRun=True)
@@ -2901,14 +3316,49 @@ def test_phases_5b_and_5c_are_provisioned_and_nothing_is_sent_and_the_agents_new
     assert "p3.operations_agent: operations agent WindFarmGearboxWatch: a playbook with 1 rule, started" in later(deployed, *options[:-1])[1].replace("done     ", "")
     # a notebook 12 imported again has another ID: the action no longer runs this workspace's notebook, and that is seen
     made["configuration"]["actions"]["act-1"]["connection"]["jobArtifactId"] = "another-notebook"
-    assert "The action does not run the notebook 12_send_edge_command of this workspace" in deployed.run("plan", ROLES, "--up-to", "phase4", *options)[1]
-    made["configuration"]["actions"]["act-1"]["connection"]["jobArtifactId"] = twelve["id"]
+    plan = deployed.run("plan", ROLES, "--up-to", "phase4", *options)[1]
+    assert "The action names item another-notebook of this workspace, which is not the notebook 12_send_edge_command as it is there now" in plan
+    assert "apply once more" not in plan
+    # 27 November 2026: the action had been added in the portal and named a notebook of another workspace
+    made["configuration"]["actions"]["act-1"]["connection"].update(jobArtifactId="another-item", jobWorkspaceId="another-workspace")
+    plan = deployed.run("plan", ROLES, "--up-to", "phase4", *options)[1]
+    assert "The action runs an item of another workspace (workspace another-workspace, item another-item)" in plan
+    assert "a command it sends would go to that workspace's edge" in plan and "choosing this workspace first" in plan
+    made["configuration"]["actions"]["act-1"]["connection"].update(jobArtifactId=twelve["id"], jobWorkspaceId=ws)
     # a definition Fabric does not give out is said as all that is known, never as done
     world.agent_unreadable = True
     plan = deployed.run("plan", ROLES, "--up-to", "phase4", *options)[1]
     assert re.search(r"p5b\.agent\s+NOT CHECKED", plan) and "not proof that it has its Phase 5b setup" in plan
     text = later(deployed, *options)[1]             # and the report claims neither a playbook nor a start
     assert "the operations agent: its definition could not be read just now" in text and "a started agent" not in text
+
+
+def test_an_agent_stopped_before_phase_5_was_applied_is_told_the_two_ways_on(deployed):
+    """27 November 2026: the agent was stopped in the portal to give it the action of Phase 5b, before the apply of Phase 5
+    had run. The action needs notebook 12, which that apply imports; and the apply could not get there, because the stopped
+    agent made the step of Phase 3 read as undone. Plan and apply went round three times."""
+    import remediation_spec
+    world, ws = deployed.world, deployed.world.workspaces[0]["id"]
+    without = ("--allow-preview", "data-agent-sdk", *AGENT)
+    made = started_agent(deployed, *without)
+    assert later(deployed, *without)[0] == 0
+    options = (*without, PHASE5)
+    plan = deployed.run("plan", ROLES, "--up-to", "phase4", *options)[1]
+    # the plan of Phase 5 says when the agent's change has its time, and where the action's notebook is chosen
+    assert "its time is when an apply has stopped at this step" in plan and "Leave the agent as it is until then" in plan
+    assert "choose this deployment's workspace first" in plan
+    made["shouldRun"] = False                               # the person stops it, too early
+    plan = deployed.run("plan", ROLES, "--up-to", "phase4", *options)[1]
+    assert re.search(r"p3\.operations_agent\s+DRIFT", plan)
+    assert "If you stopped it to change it for Phase 5b: put the Phase 5b instructions in first" in plan and "or start it again" in plan
+    assert not world.find(ws, "Notebook", "12_send_edge_command")
+    # the first way on: the Phase 5b instructions, with the agent still stopped. No drift, and the apply imports notebook 12
+    made["configuration"]["instructions"] = remediation_spec.setup_text()
+    plan = deployed.run("plan", ROLES, "--up-to", "phase4", *options)[1]
+    assert not re.search(r"p3\.operations_agent\s+DRIFT", plan) and "changed, or being changed, to its Phase 5b setup" in plan
+    code, text = later(deployed, *options, confirm=["p5a.isolation"])
+    assert code == core.EXIT_BLOCKED and "blocked  p5b.agent" in text and world.find(ws, "Notebook", "12_send_edge_command")
+    assert "There is no action named 'Curtail turbine'" in text
 
 
 def test_the_lakehouse_an_ontology_brings_with_it_is_the_demos_and_another_one_is_not(deployed):
@@ -2934,6 +3384,7 @@ def test_the_lakehouse_an_ontology_brings_with_it_is_the_demos_and_another_one_i
 def _through_phase_4(deployed, *options):
     """Phases 2 to 4 to the end, with the person's part of the operations agent done between two applies."""
     world = deployed.world
+    portal_agent(deployed)
     code, text = later(deployed, *options, confirm=SETTINGS34)
     agent = world.find(world.workspaces[0]["id"], "OperationsAgent", "WindFarmGearboxWatch")
     world.agents[agent["id"]].update(playbook={"RuleDefinitions": [{}]}, shouldRun=True)
@@ -3015,6 +3466,40 @@ def test_a_new_build_of_the_app_is_deployed_and_not_only_built(deployed):
     # The readiness report asks for a reading of the new build, and a second apply deploys nothing.
     assert "--app-check abcdef012345,eventhouse,SECONDS" in text
     assert later(deployed, *options)[0] == 0 and len(world.ups) == ups + 1
+
+
+def test_after_an_update_of_the_repository_status_names_the_plan_to_make_and_asks_for_no_check_of_the_old_build(deployed, monkeypatch):
+    """An issue that changes the runner and the app, copied over the folder of a deployment that stands: the approval of
+    the last plan is void, the workspace holds the build before, and the first question is which line to run."""
+    options = ("--allow-preview", "data-agent-sdk", *AGENT)
+    _through_phase_4(deployed, *options)
+    me, old_plan = deployed.suffix, deployed.state["last_plan"]
+    stamp = deployed.root / "app/overlay/packages/functions/src/build.ts"
+    build = re.search(r"'([0-9a-f]{12})'", stamp.read_text())[1]
+    writes = list(deployed.world.writes)
+    text = deployed.run("status")[1]
+    assert "The runner's own files have changed" not in text and f"--app-check {build},eventhouse,SECONDS" in text
+    # the update: another runner (its digest is what a plan records), and another build of the app
+    real = core.file_digest
+    monkeypatch.setattr(cli, "file_digest", lambda root, relative: "another-runner" if relative == "tools/deployer" else real(root, relative))
+    stamp.write_text(stamp.read_text().replace(build, "abcdef012345"))
+    text = deployed.run("status")[1]
+    plan_line = f"python3 tools/deploy.py plan --deployment {me} --up-to phase4 --approve-role-changes --allow-preview data-agent-sdk --allow-preview operations-agent"
+    assert f"The runner's own files have changed since the last plan, {old_plan}: an update of the repository." in text
+    assert text.rstrip().endswith("Run this plan, read it, and run the apply line it prints as it stands:\n  " + plan_line)
+    # no apply line with the approval that no longer holds, and no connection check asked of a build that is not deployed
+    assert f"--approve {old_plan}" not in text and "--app-check" not in text
+    assert f"the twin: the runner deployed build {build}, and the repository is now at abcdef012345: an update changed the app." in text
+    assert "its apply deploys the new build" in text and deployed.world.writes == writes
+    # the same when status is asked about less than the last plan covered: the plan to make is still the last one's
+    text = deployed.run("status", "--up-to", "phase1")[1]
+    assert text.rstrip().endswith("  " + plan_line)
+    # that plan shows the new build as drift, and its apply deploys it
+    plan = deployed.run(*plan_line.split()[2:])[1]
+    assert re.search(r"p4\.deploy\s+DRIFT", plan)
+    code, text = later(deployed, *options)
+    assert code == 0 and deployed.state["steps"]["p4.deploy"]["evidence"]["deployed_build"] == "abcdef012345"
+    assert "--app-check abcdef012345,eventhouse,SECONDS" in text and "an update changed the app" not in text
 
 
 def test_a_deployment_that_failed_leaves_the_old_build_on_record(deployed):

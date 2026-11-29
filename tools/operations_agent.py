@@ -305,9 +305,16 @@ def differences(document: dict, notebook_id: str, workspace_id: str, database_id
         connection = action.get("connection") or {}
         if action.get("kind") != "FabricJobAction":
             out.append(f"The action '{spec.ACTION_NAME}' is of kind {action.get('kind')}, not a Fabric item action.")
-        if connection.get("jobArtifactId") != notebook_id or connection.get("jobWorkspaceId") != workspace_id:
-            out.append(f"The action does not run the notebook {spec.NOTEBOOK} of this workspace (it names item {connection.get('jobArtifactId')}). "
-                       "A notebook that is imported again gets a new id: apply once more.")
+        if connection.get("jobWorkspaceId") != workspace_id:
+            # 27 November 2026: the action had been added in the portal, whose list offers the notebooks of every workspace.
+            out.append(f"The action runs an item of another workspace (workspace {connection.get('jobWorkspaceId')}, item "
+                       f"{connection.get('jobArtifactId')}), not the notebook {spec.NOTEBOOK} of this one: a command it sends would "
+                       "go to that workspace's edge. Delete the action and add it again, choosing this workspace first; or run "
+                       "this script without --show, which writes the action for this workspace.")
+        elif connection.get("jobArtifactId") != notebook_id:
+            out.append(f"The action names item {connection.get('jobArtifactId')} of this workspace, which is not the notebook "
+                       f"{spec.NOTEBOOK} as it is there now. A notebook that was deleted and imported again has a new id: delete the "
+                       "action and add it again, or run this script without --show.")
         elif (connection.get("itemType"), connection.get("jobType")) != (ITEM_TYPE, JOB_TYPE):
             out.append(f"The action's item type and job type are {connection.get('itemType')} and {connection.get('jobType')}; this tool writes {ITEM_TYPE} and {JOB_TYPE}.")
         have = [p.get("name") for p in action.get("parameters") or [] if isinstance(p, dict)]

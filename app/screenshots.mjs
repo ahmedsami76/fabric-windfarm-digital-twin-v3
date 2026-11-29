@@ -116,5 +116,7 @@ const limitRight = cardRight && limit.own === 1 && limit.kpi.includes('1of 12')
   && feed.length === 1 && feed[0].includes('WT-03') && feed[0].includes('in force');
 // The limited turbine is named with what the limit costs, and the site's figure counts it.
 const possibleRight = /Below possible\d/.test(possible.kpi) && possible.kpi.includes(' MW') && possible.kpi.includes('an hour')
-  && possible.line.includes('MW below') && possible.line.includes('limited by a command') && possible.cause.includes('limit');
+  && possible.line.includes('MW below') && possible.line.includes('limited by a command') && possible.cause.includes('limit')
+  // both figures of the line are averages of the same minutes, and the line says so (27 November 2026)
+  && /delivered \d\.\d\d MW/.test(possible.line) && possible.line.includes('5 min averages');
 if (problems.length > 0 || counts.labels !== 15 || counts.fleet !== 12 || counts.canvas === 0 || !partsRight || !limitRight || !possibleRight) process.exit(1);

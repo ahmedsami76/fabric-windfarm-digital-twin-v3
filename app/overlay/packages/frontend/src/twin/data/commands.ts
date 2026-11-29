@@ -173,11 +173,28 @@ export function shownLine(entry: CommandEntry): string {
 }
 
 /**
+ * What the state a turbine reports adds to a limit a command holds. A turbine reads Curtailed when a
+ * command is what holds it down, and Derated when its own controller does on one of its alarms; when
+ * both hold, it reads Derated. So the state alone does not say whether a command is in force, and on
+ * 27 November 2026 a limit that was in force beside a derate was taken for one that had not arrived.
+ */
+export function stateLines(entry: CommandEntry, state?: string): string[] {
+  if (state === 'DERATED') {
+    return ['The turbine reads Derated, not Curtailed: its own controller holds it at or below this level too, on one of its alarms. It reads Curtailed once the controller lets go while this limit still holds.'];
+  }
+  if (state === 'CURTAILED' && entry.evidence === 'already so') {
+    return ['It reads Curtailed now, which a turbine does when a command is what holds it down.'];
+  }
+  return [];
+}
+
+/**
  * The limit of a turbine in words: a heading and the lines under it. `clock` turns a time into the
  * text the page shows; `route` is where the live values come from, for the case that the log is missing.
- * With the turbine's power, a limit the wind does not reach is said to be one.
+ * With the turbine's power, a limit the wind does not reach is said to be one; with its state, a limit
+ * that holds beside the controller's own is told from one that holds alone.
  */
-export function limitText(view: LimitView, now: number, clock: (iso: string) => string, route: string, activePowerKw?: number): { title: string; lines: string[] } {
+export function limitText(view: LimitView, now: number, clock: (iso: string) => string, route: string, activePowerKw?: number, state?: string): { title: string; lines: string[] } {
   const heading = view.kind === 'pending' ? 'Limit on its way' : view.kind === 'overdue' ? 'Limit in the last reading' : 'Limited';
   const title = `${heading}: ${kw(view.limitKw)} kW · ${Math.round(view.percent)} % of rated`;
   const entry = view.entry;
@@ -193,6 +210,7 @@ export function limitText(view: LimitView, now: number, clock: (iso: string) => 
         ...askedLines(entry),
         `Since ${clock(entry.at)} · ${until(entry)}`,
         shownLine(entry),
+        ...stateLines(entry, state),
         // In a weak wind the turbine gives less than the limit anyway: the limit holds and changes nothing.
         ...(activePowerKw !== undefined && activePowerKw < view.limitKw * 0.93 ? ['The wind gives less than the limit right now, so the power is not held down.'] : []),
       ],

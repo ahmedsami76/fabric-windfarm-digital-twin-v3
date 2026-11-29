@@ -96,8 +96,10 @@ def describe(root: Path, suffix: str) -> str:
     settings, target = names.read_env(env_of(root, suffix)), made(root, suffix)
     steps = State(home(root) / suffix, Redactor()).data["steps"]
     complete = sum(1 for step in steps.values() if step.get("status") == "complete")
+    # A plan with --new starts a deployment's record, and from then on the folder lists it and scripts started by hand
+    # find it through .deploy/current. On 27 November 2026 one was started by a line tried out and never applied.
     what = (f"resource group {settings.get('RESOURCE_GROUP')} made, {complete} steps complete" if target.get("resource_group_id")
-            else "nothing made yet")
+            else f"nothing made yet (a record on this computer only: remove the folder .deploy/{suffix} to forget it)")
     return f"{suffix}: subscription {settings.get('SUBSCRIPTION_ID') or 'not set'}; {what}"
 
 

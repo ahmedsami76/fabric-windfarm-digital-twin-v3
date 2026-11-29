@@ -65,7 +65,11 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # this folder holds several deployments of the runner and none was named, the script shows and removes nothing.
 NAMED=""
 if [[ -n "$DEPLOYMENT" ]]; then
-  [[ -z "${ENV_FILE:-}" ]] || die "Give --deployment or ENV_FILE, not both."
+  # Both given is fine when they name the same deployment: a terminal that was made a deployment's with
+  # "export ENV_FILE=..." (python3 tools/deploy.py status prints that line) still takes --deployment for the same one.
+  if [[ -n "${ENV_FILE:-}" && ! "$ENV_FILE" -ef "$HERE/../.deploy/$DEPLOYMENT/demo.env" ]]; then
+    die "ENV_FILE names $ENV_FILE, and --deployment $DEPLOYMENT names another settings file: which deployment is meant? Give one of the two. In a terminal where ENV_FILE was exported: unset ENV_FILE, then the same command again. Nothing was removed."
+  fi
   ENV_FILE="$HERE/../.deploy/$DEPLOYMENT/demo.env"; NAMED=yes
   [[ -f "$ENV_FILE" ]] || die "This folder has no deployment $DEPLOYMENT: $ENV_FILE not found. python3 tools/deploy.py status lists them."
   grep -q '^DEPLOYMENT_REPOSITORY="\{0,1\}fabric-windfarm-digital-twin-v3"\{0,1\}' "$ENV_FILE" || die "$ENV_FILE is the settings file of a deployment that this repository (fabric-windfarm-digital-twin-v3) did not make. Nothing here works on such a deployment: use the repository it was made with, in its own folder. Nothing was removed."

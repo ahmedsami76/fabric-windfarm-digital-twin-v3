@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
 from . import choices, deployments, ready, resolve
 from .cloud import Az, CloudError, Kusto, OneLake, Shell, make_fabric
-from .core import (EXIT_BLOCKED, EXIT_FAILED, EXIT_OK, EXIT_REFUSED, PHASES, RESTS_ON, Blocked, Context, Lock, Options, Redactor, Refused,
-                   State, StepFailed, apply, make_plan, plan_differences, plan_digest, plan_record, print_plan, save_plan, select)
+from .core import (EXIT_BLOCKED, EXIT_FAILED, EXIT_OK, EXIT_REFUSED, EXIT_RUNNING, PHASES, RESTS_ON, Blocked, Context, Lock, Options, Redactor, Refused,
+                   State, StepFailed, apply, file_digest, make_plan, plan_differences, plan_digest, plan_record, print_plan, save_plan, select)
 from .steps import capacity_label, creating, new_capacity, new_capacity_label
 from .steps_later import catalogue
 
@@ -22,7 +23,8 @@ def parser() -> argparse.ArgumentParser:
     top = argparse.ArgumentParser(prog="tools/deploy.py", description="Deploys the wind farm demo step by step. preflight, plan "
                                   "and status change nothing in Azure or Fabric. apply runs one approved plan and can be run again.")
     top.add_argument("mode", choices=("preflight", "plan", "apply", "status"))
-    top.add_argument("--up-to", choices=PHASES[1:5], default="phase1", help="the last phase to include (default: phase1)")
+    top.add_argument("--up-to", choices=PHASES[1:5], default=None,
+                     help="the last phase to include (default: phase1; for status: what the deployment's last plan covered)")
     top.add_argument("--approve", metavar="PLAN", default="", help="apply: the identifier that plan printed")
     top.add_argument("--approve-role-changes", action="store_true",
                      help="allow the role assignments the plan lists, each on the demo's resource group or workspace")
@@ -59,8 +61,8 @@ def parser() -> argparse.ArgumentParser:
                      help="apply: what the twin's own connection check shows: its build, the route (lakehouse or eventhouse), "
                           "and the age of the newest reading in seconds")
     top.add_argument("--allow-preview", metavar="NAME", action="append", default=[], choices=("data-agent-sdk", "ontology", "operations-agent"),
-                     help="let the runner use a preview feature: data-agent-sdk, ontology, operations-agent (create the operations "
-                          "agent with its instructions and data source; its playbook and its start stay yours)")
+                     help="let the runner use a preview feature: data-agent-sdk, ontology, operations-agent (read the operations "
+                          "agent's definition, to see its playbook and whether it is started; the agent itself is made in the portal)")
     top.add_argument("--no-pip-jobs", action="store_true",
                      help="leave the notebooks whose first cell is %%pip install (06 to 10) to you. The runner runs them as jobs "
                           "with %%pip switched on by a job parameter that Microsoft documents for pipelines only")
@@ -85,6 +87,39 @@ def parser() -> argparse.ArgumentParser:
     top.add_argument("--recheck", action="store_true",
                      help="ask again what was asked within the last twelve hours and kept: your roles, the resource providers, the VM sizes")
     return top
+
+
+# The words the guides and the help put where a value belongs. On 27 November 2026 three commands were run with one of them
+# left in: --approve PLAN ("You approved plan PLAN; what an apply would do now is plan …"), and --edge-region REGION twice.
+# Each was refused, and none of the refusals said what the matter was.
+PLACEHOLDERS = {
+    "approve": ("PLAN", "the identifier in the last lines of the plan you read, twelve characters such as 3f9c2a71b0de"),
+    "edge_region": ("REGION", "an Azure region as Azure writes it, for example southcentralus"),
+    "capacity_region": ("REGION", "an Azure region as Azure writes it, for example centralus"),
+    "capacity": ("ID", "the ID or the name of a Fabric capacity; preflight lists the ones you can use, and with one in sight the option can be left out"),
+    "subscription": ("ID", "the ID of an Azure subscription"),
+    "workspace_id": ("ID", "the ID of an existing, empty workspace"),
+    "vm_size": ("SIZES", "VM sizes in quotes, for example \"Standard_D8s_v6 Standard_D8s_v5\""),
+    "ssh_source": ("CIDR", "an address range, for example 203.0.113.7/32"),
+    "deployment": ("SUFFIX", "the three characters of a deployment; python3 tools/deploy.py status lists the ones of this folder"),
+    "regenerate_history": ("LABEL", "a label of your choice, for example a date"),
+    "app_check": ("BUILD,ROUTE,SECONDS", "what the twin's connection check shows, for example 0123456789ab,eventhouse,40"),
+    "confirm": ("STEP", "the step the plan names, for example phase1.tenant_settings"),
+    "resubmit": ("STEP", "the step the block names"),
+    "adopt_job": ("STEP=JOB", "the step and the run the block names"),
+    "acknowledge": ("ID", "the ID the block names"),
+}
+
+
+def refuse_placeholders(args) -> None:
+    for name, (word, meaning) in PLACEHOLDERS.items():
+        given = getattr(args, name, "")
+        values = given if isinstance(given, list) else [given]
+        parts = {part for value in values for part in ([value] + (str(value).split(",") if name == "app_check" else []))}
+        if parts & ({word} | (set(word.split(",")) if name == "app_check" else set())):
+            flag = "--" + name.replace("_", "-")
+            raise Refused(f"{flag} {word}: {word} stands for a value in the guides and is not one. Put in its place {meaning}. "
+                          "Nothing was changed.")
 
 
 def options_of(args) -> Options:
@@ -185,6 +220,7 @@ def build(args, root: Path, out, adapters=None) -> tuple[Context, list]:
     # From here on every call of the Azure CLI names the deployment's subscription: the CLI's active subscription,
     # which any terminal can change, decides nothing any more.
     az.pin(cfg.get("SUBSCRIPTION_ID", ""))
+    settle_scope(args, deployments.home(root) / suffix, say)
     options = options_of(args)
     state = State(deployments.home(root) / suffix, redact)
     ctx = Context(root=root, cfg=cfg, env_file=deployments.env_of(root, suffix), state=state, options=options, redact=redact, az=az,
@@ -218,6 +254,7 @@ def main(argv=None, out=None, root: Path = ROOT, adapters=None) -> int:
     args = parser().parse_args(argv)
     out = out or sys.stdout
     try:
+        refuse_placeholders(args)
         ctx, steps = build(args, root, out, adapters)
         account = ctx.me
         target = target_of(ctx, account)
@@ -234,7 +271,7 @@ def main(argv=None, out=None, root: Path = ROOT, adapters=None) -> int:
             ctx.state.save()
         others = [entry for entry in deployments.listed(root) if entry != ctx.cfg["DEPLOYMENT_SUFFIX"]]
         ctx.say(f"Deployment {ctx.cfg['DEPLOYMENT_SUFFIX']}. Settings and checkpoint: .deploy/{ctx.cfg['DEPLOYMENT_SUFFIX']}/."
-                + (f" Also in this folder: {', '.join(others)} (--deployment SUFFIX)." if others else "")
+                + (f" Also in this folder: {', '.join(others)} (for that one: --deployment {others[0]})." if others else "")
                 + (" A new one beside it: add --new." if args.mode in ("preflight", "plan") else ""))
         if args.mode in ("preflight", "plan") and not ctx.state.frozen:
             # Every choice is settled here, before anything is looked at: from an option, the settings, the profile, or
@@ -272,21 +309,41 @@ def main(argv=None, out=None, root: Path = ROOT, adapters=None) -> int:
             print_plan(ctx, lines)                 # the table without an identifier: there is nothing here to approve
             waiting = [line for line in lines if line.decision in ("blocked", "operator")]
             ctx.say("Preflight: " + (f"{len(waiting)} things need you before a deployment can run." if waiting else "nothing stands in the way."))
-            ctx.say(f"Preflight is not a plan. The plan to read and approve: python3 tools/deploy.py plan --up-to {args.up_to}")
+            ctx.say("Preflight is not a plan. The plan to read and approve:")
+            ctx.say("  " + plan_command(ctx, roles=True))
+            if "roles" not in ctx.options.granted:
+                ctx.say("--approve-role-changes in that line allows the role assignments the plan lists, each on the demo's own "
+                        "resource group or workspace. Without it the plan shows them as waiting for your approval.")
             return EXIT_BLOCKED if waiting else EXIT_OK
         record = plan_record(ctx, lines, target)
         digest = plan_digest(record)
         print_plan(ctx, lines, digest)
+        _earlier, before = last_plan(ctx.state.folder)
         save_plan(ctx, record, digest)             # what the approval covers, kept beside the checkpoint without secrets
         ctx.state.data["last_plan"] = digest       # so that an apply aimed at another deployment of the folder can say whose plan it is
         ctx.state.save()
         ctx.say("Nothing was changed in Azure or Fabric. To carry this plan out:")
         ctx.say("  " + apply_command(ctx, args, digest))
+        narrower = before.get("up_to") in PHASES and (
+            PHASES.index(before["up_to"]) > PHASES.index(ctx.options.up_to)
+            or (before.get("phase5bc") and not ctx.options.phase5bc) or (before.get("phase5a") and not ctx.options.phase5a))
+        if narrower:
+            # An update of the repository costs one new plan. Typed without its options, that plan covers Phase 1 only.
+            ctx.say(f"This plan covers less than the one before it, which went {scope_in_words(before['up_to'], bool(before.get('phase5a')), bool(before.get('phase5bc')))}. "
+                    "If that is not meant, the plan with the scope and the options of that one:")
+            ctx.say("  " + " ".join(["python3 tools/deploy.py plan", f"--deployment {ctx.cfg['DEPLOYMENT_SUFFIX']}",
+                                     *scope_words(before["up_to"], set(before.get("approvals_and_opt_ins") or []), bool(before.get("phase5a")),
+                                                  bool(before.get("phase5bc")), bool(before.get("lakehouse_only")))]))
         waiting = [line.step.id for line in lines if line.decision == "operator" and line.step.id in CONFIRMABLE]
         later = [step for step in waiting if step in RESTS_ON and ctx.state.step(RESTS_ON[step]).get("status") != "complete"]
         now = [step for step in waiting if step not in later]
         if now:
-            ctx.say("Add " + " ".join(f"--confirm {step}" for step in now) + " when that step of yours is done.")
+            # The line with the confirmation in it, whole: on 27 November 2026 lines put together from a line and an
+            # option were refused, and one was typed as two commands.
+            ctx.say(f"When {now[0]}, a step of yours, is done, the same line with your word for it at its end:" if len(now) == 1 else
+                    f"When these steps of yours are done ({', '.join(now)}), the same line with your word for each at its end. "
+                    "Confirm only what is done: an apply stops at the first that is not, and ends with the line for it:")
+            ctx.say("  " + apply_command(ctx, args, digest) + " " + " ".join(f"--confirm {step}" for step in now))
         for step in later:
             ctx.say(f"--confirm {step} speaks of a result: it counts once {RESTS_ON[step]} is complete, so give it with an apply after that.")
         if not args.save_profile and not resolve.profile_path(ctx).exists() and ctx.cfg.get("LOCATION"):
@@ -309,26 +366,130 @@ def main(argv=None, out=None, root: Path = ROOT, adapters=None) -> int:
         return 130
 
 
-def apply_command(ctx: Context, args, digest: str) -> str:
-    """The apply that carries out the plan just shown, written out to be copied: its deployment by name, and the
-    approvals and opt-ins that are part of what was approved."""
-    words = ["python3 tools/deploy.py apply", f"--deployment {ctx.cfg['DEPLOYMENT_SUFFIX']}", f"--approve {digest}"]
-    if args.up_to != "phase1":
-        words.append(f"--up-to {args.up_to}")
-    granted = ctx.options.granted
+def scope_words(up_to: str, granted, phase5a: bool = False, phase5bc: bool = False, lakehouse_only: bool = False) -> list[str]:
+    """The last phase, the approvals and the opt-ins of a run, as they are typed."""
+    words = [f"--up-to {up_to}"] if up_to != "phase1" else []
     words += [flag for need, flag in (("roles", "--approve-role-changes"), ("capacity", "--approve-capacity-creation")) if need in granted]
     words += [f"--allow-preview {need.split(':', 1)[1]}" for need in sorted(granted) if need.startswith("preview:")]
     if "optin:pip-jobs" not in granted:
         words.append("--no-pip-jobs")
-    if ctx.options.phase5bc:
+    if phase5bc:
         words.append("--enable-phase5-isolated-simulator")
-    elif ctx.options.phase5a:
+    elif phase5a:
         words.append("--enable-phase5a-isolated-simulator")
-    if ctx.options.lakehouse_only:
+    if lakehouse_only:
         words.append("--lakehouse-only")
-    if ctx.options.regenerate_history:
-        words.append(f"--regenerate-history {ctx.options.regenerate_history}")
+    return words
+
+
+def apply_command(ctx: Context, args, digest: str) -> str:
+    """The apply that carries out the plan just shown, written out to be copied: its deployment by name, and the
+    approvals and opt-ins that are part of what was approved."""
+    options = ctx.options
+    words = ["python3 tools/deploy.py apply", f"--deployment {ctx.cfg['DEPLOYMENT_SUFFIX']}", f"--approve {digest}",
+             *scope_words(options.up_to, options.granted, options.phase5a, options.phase5bc, options.lakehouse_only)]
+    if options.regenerate_history:
+        words.append(f"--regenerate-history {options.regenerate_history}")
     return " ".join(words)
+
+
+def plan_command(ctx: Context, up_to: str = "", previews: tuple = (), phase5: bool = False, roles: bool = False) -> str:
+    """A plan of this deployment, written out to be copied: with the options of this run, and with what is named more.
+    Nothing of it is carried out until the plan was read and its apply line run."""
+    options = ctx.options
+    granted = set(options.granted) | {f"preview:{name}" for name in previews} | ({"roles"} if roles else set())
+    return " ".join(["python3 tools/deploy.py plan", f"--deployment {ctx.cfg['DEPLOYMENT_SUFFIX']}",
+                     *scope_words(up_to or options.up_to, granted, options.phase5a, options.phase5bc or phase5, options.lakehouse_only)])
+
+
+LESS_TO_YOU = ("data-agent-sdk", "operations-agent")        # the two previews of Phase 3 that the quick start names
+
+
+def further(ctx: Context) -> list[str]:
+    """Under a report that says provisioned: the line that takes the deployment on, with this deployment's values in it.
+    Asked on 27 November 2026, three times in one deployment: "ok what's next?"."""
+    options = ctx.options
+    if options.up_to != "phase4":
+        first = PHASES.index(options.up_to) + 1
+        rows = ["", f"Further, when you want it: Phase{'s' if first < 4 else ''} {first}{' to 4' if first < 4 else ''}. Run this plan, read it, "
+                    "and run the apply line it prints as it stands:",
+                "  " + plan_command(ctx, up_to="phase4")]
+        missing = tuple(name for name in LESS_TO_YOU if f"preview:{name}" not in options.granted)
+        if missing and first <= 3:
+            rows += ["The same with the two previews that leave less to you (the SDK that builds the data agent, and a look at the "
+                     "operations agent you make):",
+                     "  " + plan_command(ctx, up_to="phase4", previews=missing)]
+        return rows
+    if not (options.phase5a or options.phase5bc):
+        return ["", "Further, when you want it: Phase 5, a command from Fabric back to the edge, off unless you ask for it. The "
+                    "runner provisions it switched off and sends nothing. Leave the operations agent as it is until the apply of "
+                    "this plan stops at p5b.agent:",
+                "  " + plan_command(ctx, phase5=True)]
+    return []
+
+
+def for_demo_ready(line: str, asks: list) -> list[str]:
+    """What a person can give to make a provisioned deployment demo-ready, each as a whole line."""
+    if not asks:
+        return []
+    rows = ["", "Next, for demo-ready" + (", each when you have it:" if len(asks) > 1 else ":")]
+    for what, option in asks:
+        rows += [f"  {what}:", f"    {line} {option}"]
+    return rows
+
+
+def after_apply(ctx: Context, args, steps: list, code: int, asks: list) -> list[str]:
+    """The last lines of an apply: the command that comes next, written out, so that nothing is put together by hand."""
+    line = apply_command(ctx, args, args.approve)
+    if code == EXIT_BLOCKED:
+        stopped = next((step.id for step in steps if ctx.state.step(step.id).get("status") == "blocked"), "")
+        confirm = f" --confirm {stopped}" if stopped in CONFIRMABLE and stopped not in args.confirm else ""
+        return ["", "Next: what the block above says. Then this line"
+                    + (", which ends with your word that the step is done:" if confirm else " again, as it stands:"),
+                f"  {line}{confirm}"]
+    if code == EXIT_RUNNING:
+        return ["", "Next: nothing but to wait. In a few minutes, this line again, as it stands:", f"  {line}"]
+    if code == EXIT_FAILED:
+        return ["", "Next: repair what the lines above name. Then this line again, as it stands:", f"  {line}"]
+    return for_demo_ready(line, asks) + further(ctx) if code == EXIT_OK else []
+
+
+SCOPE_OPTIONS = ("up_to", "allow_preview", "no_pip_jobs", "enable_phase5a_isolated_simulator", "enable_phase5_isolated_simulator",
+                 "lakehouse_only")
+
+
+def last_plan(folder: Path) -> tuple[str, dict]:
+    """The identifier of a deployment's last plan and what it covered, or ("", {})."""
+    try:
+        digest = json.loads((folder / "state.json").read_text(encoding="utf-8")).get("last_plan") or ""
+        return digest, json.loads((folder / "plans" / f"{digest}.json").read_text(encoding="utf-8"))["covers"] if digest else {}
+    except (OSError, ValueError, KeyError, AttributeError):
+        return "", {}
+
+
+def scope_in_words(up_to: str, phase5a: bool, phase5bc: bool) -> str:
+    return f"up to {up_to}" + (", with Phase 5" if phase5bc else ", with Phase 5a" if phase5a else "")
+
+
+def settle_scope(args, folder: Path, say) -> None:
+    """Which phases a run speaks of. A status that names none speaks of what the deployment's last plan covered: until
+    version 3.0.4 it spoke of Phase 1, and a deployment that stood complete with Phase 5 read "25 of 25 steps"."""
+    named = any(getattr(args, name) for name in SCOPE_OPTIONS)
+    if args.mode == "status" and not named:
+        digest, covers = last_plan(folder)
+        if covers.get("up_to") in PHASES[1:5]:
+            granted = set(covers.get("approvals_and_opt_ins") or [])
+            args.up_to = covers["up_to"]
+            args.allow_preview = sorted(need.split(":", 1)[1] for need in granted if need.startswith("preview:"))
+            args.no_pip_jobs = "optin:pip-jobs" not in granted
+            args.approve_role_changes, args.approve_capacity_creation = "roles" in granted, "capacity" in granted
+            args.enable_phase5_isolated_simulator = bool(covers.get("phase5bc"))
+            args.enable_phase5a_isolated_simulator = bool(covers.get("phase5a")) and not covers.get("phase5bc")
+            args.lakehouse_only = bool(covers.get("lakehouse_only"))
+            say(f"Scope: that of this deployment's last plan ({digest}): "
+                f"{scope_in_words(args.up_to, bool(covers.get('phase5a')), bool(covers.get('phase5bc')))}. Another: --up-to and the "
+                "options of that plan.")
+    args.up_to = args.up_to or "phase1"
 
 
 def offered_with(ctx: Context, args, who: str) -> dict:
@@ -374,10 +535,15 @@ def run_apply(ctx: Context, steps: list, args, account: dict) -> int:
                 raise Refused(f"Plan {args.approve} is the plan of deployment {whose}; this apply works on deployment "
                               f"{ctx.cfg['DEPLOYMENT_SUFFIX']}. Nothing was changed. Use --deployment {whose} to apply that plan.")
             differs = plan_differences(ctx, args.approve, record)
+            known = (ctx.state.folder / "plans" / f"{args.approve}.json").is_file()
             raise Refused(f"You approved plan {args.approve}; what an apply would do now is plan {digest}. "
                           + ("What differs: " + "; ".join(differs) + ". " if differs else
-                             "The target, the sign-in, a setting, an option, a file a step uses, or the state of the cloud has changed since. ")
-                          + "Nothing was changed, and nothing of this command was kept. Run plan again and read it.")
+                             ("" if known else f"This deployment has no plan {args.approve}: the identifier is the one a plan "
+                                               "prints in its last lines. ")
+                             + "The target, the sign-in, a setting, an option, a file a step uses, or the state of the cloud has changed since. ")
+                          + "Nothing was changed, and nothing of this command was kept. Run plan again with the options of this "
+                            "apply, read it, and run the apply line it prints as it stands: an identifier from an earlier plan is "
+                            f"refused in the same way. That plan:\n  {plan_command(ctx)}")
         # The plan and its target are the ones that were approved. Only now is anything of this command kept.
         ctx.keep_offered()                                          # the first confirmation stands: who said so, and when
         for thing in ctx.offered["acknowledged"]:
@@ -396,7 +562,10 @@ def run_apply(ctx: Context, steps: list, args, account: dict) -> int:
         for step_id in early:
             ctx.say(f"--confirm {step_id} was not kept: it speaks of a result, and {RESTS_ON[step_id]} is not complete yet. "
                     "Give it again with the apply after that.")
-        for row in ready.report(ctx, steps, code):
+        asks: list = []
+        for row in ready.report(ctx, steps, code, asks):
+            ctx.say(row)
+        for row in after_apply(ctx, args, steps, code, asks):
             ctx.say(row)
         return code
 
@@ -417,7 +586,45 @@ def status(ctx: Context, steps: list, target: dict) -> int:
         ctx.say("\nThe deployments of this folder:")
         for entry in everything:
             ctx.say(f"  {deployments.describe(ctx.root, entry)}{'   <- this one' if entry == ctx.cfg['DEPLOYMENT_SUFFIX'] else ''}")
+    if ctx.state.step("p1.edge_vm").get("status") == "complete":
+        # The scripts a person starts between two sessions, with this deployment's settings in front (Context.say puts
+        # them there): nothing to fill in, and no other deployment of the folder is met by mistake. Only the VM's own:
+        # the tool that sets the wind, injects a fault or limits a turbine is named nowhere in the runner.
+        ctx.say("\nBy hand, for this deployment, each line as it is typed:")
+        for line, what in (("bash infra/vm.sh status", "the edge VM: running or stopped, and how it is reached"),
+                           ("bash infra/vm.sh stop", "stop the VM between sessions: its compute cost ends, everything else stays"),
+                           ("bash infra/vm.sh start", "start it again; telemetry flows a few minutes later")):
+            ctx.say(f"  {line}\n      {what}")
+        # The whole path, so that it also holds after a cd into the app's folder and back.
+        ctx.say(f"  export ENV_FILE={ctx.env_file}\n      once in a terminal: every script of the guides typed there afterwards "
+                "works on this deployment, with nothing in front of it")
     ctx.say("")
-    for row in ready.report(ctx, steps, None):
+    asks: list = []
+    for row in ready.report(ctx, steps, None, asks):
         ctx.say(row)
+    # What comes next, written out. The apply line is the one of the last plan when this status speaks of what that plan
+    # covered; an apply the cloud has moved away from is refused, and the refusal names the plan to make.
+    digest, covers = last_plan(ctx.state.folder)
+    same = bool(digest) and covers.get("up_to") == ctx.options.up_to and bool(covers.get("phase5bc")) == ctx.options.phase5bc \
+        and set(covers.get("approvals_and_opt_ins") or []) == set(ctx.options.granted)
+    line = " ".join(["python3 tools/deploy.py apply", f"--deployment {ctx.cfg['DEPLOYMENT_SUFFIX']}", f"--approve {digest}",
+                     *scope_words(ctx.options.up_to, ctx.options.granted, ctx.options.phase5a, ctx.options.phase5bc, ctx.options.lakehouse_only)])
+    counted = [step for step in steps if not step.optional and not step.prerequisite]
+    if digest and covers.get("runner") != file_digest(ctx.root, "tools/deployer"):
+        # After an update of the repository the first thing wanted is the plan to make, with the options of the last one.
+        ctx.say("")
+        ctx.say(f"The runner's own files have changed since the last plan, {digest}: an update of the repository. The approval of "
+                "that plan no longer holds. Run this plan, read it, and run the apply line it prints as it stands:")
+        ctx.say("  " + (plan_command(ctx) if same else " ".join(
+            ["python3 tools/deploy.py plan", f"--deployment {ctx.cfg['DEPLOYMENT_SUFFIX']}",
+             *scope_words(covers["up_to"], set(covers.get("approvals_and_opt_ins") or []), bool(covers.get("phase5a")),
+                          bool(covers.get("phase5bc")), bool(covers.get("lakehouse_only")))])))
+    elif all(ctx.state.step(step.id).get("status") == "complete" for step in counted):
+        for row in (for_demo_ready(line, asks) if same else []) + further(ctx):
+            ctx.say(row)
+    else:
+        ctx.say("")
+        ctx.say("To go on: " + (f"the apply line of the last plan, {digest}, as that plan printed it. If it is refused, the refusal "
+                               "names the plan to make." if same else "a plan with these options, and the apply line it prints:"))
+        ctx.say("  " + (line if same else plan_command(ctx)))
     return EXIT_OK

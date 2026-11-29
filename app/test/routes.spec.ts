@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { DiagnosticStep, LiveState, TrendPoint } from '../overlay/packages/frontend/src/twin/data/contract';
 import { fromFunction } from '../overlay/packages/frontend/src/twin/data/functionResult';
 import { LAKEHOUSE_POLL_MS, POLL_MS, STALE_AFTER_S, STOPPED_HINT, ageText, freshnessOf, pollDelay } from '../overlay/packages/frontend/src/twin/data/provider';
-import { RETRY_EVENTHOUSE_MS, type RouteCalls, chooseRoute } from '../overlay/packages/frontend/src/twin/data/routes';
+import { RETRY_EVENTHOUSE_MS, type RouteCalls, chooseRoute, fallbackNote } from '../overlay/packages/frontend/src/twin/data/routes';
 
 const state = (route: 'eventhouse' | 'lakehouse'): LiveState => ({ source: 'fabric', route, asOf: '2026-11-23T07:00:00Z', turbines: [], alarms: [], weather: null, commands: null });
 const point: TrendPoint = { t: '2026-11-23T07:00:00Z', activePower: 1, windSpeed: 1, rotorSpeed: 1, gearboxOilTemp: 1, gearboxBearingTemp: 1, gearboxVibration: 1 };
@@ -147,5 +147,31 @@ describe('what the page says about the age of its values', () => {
   });
   it('gives an age in seconds up to two minutes, then in minutes', () => {
     expect([ageText(45), ageText(120), ageText(121), ageText(7 * 60 + 20), ageText(null)]).toEqual(['45 s', '120 s', '2 min', '7 min', 'age unknown']);
+  });
+});
+
+describe('what a failed line of the route that is not in use means', () => {
+  const line = (step: string, ok: boolean, skipped = false): DiagnosticStep => ({ step, ok, detail: '', ...(skipped ? { skipped } : {}) });
+  it('says that the Lakehouse route is the fallback when the Eventhouse serves the page', () => {
+    // 27 November 2026: every Eventhouse line PASS, readings 3 s old, and "FAIL Lakehouse route: query" read as a broken twin.
+    const steps = [line('Eventhouse route: query', true), line('Lakehouse route: token for SQL', true), line('Lakehouse route: query', false)];
+    expect(fallbackNote('eventhouse', steps)).toMatch(/^The twin takes its live values from the Eventhouse now\. The Lakehouse route is what it falls back to/);
+    expect(fallbackNote('eventhouse', steps)).toContain('changes nothing on the page');
+  });
+  it('says nothing when the unused route is in order, was only skipped, or nothing was checked', () => {
+    expect(fallbackNote('eventhouse', [line('Eventhouse route: query', true), line('Lakehouse route: query', true)])).toBeNull();
+    expect(fallbackNote('eventhouse', [line('Eventhouse route: command log', false, true), line('Lakehouse route: query', true)])).toBeNull();
+    // a line of the other route that was skipped is no failure of it, on either route
+    expect(fallbackNote('eventhouse', [line('Eventhouse route: query', true), line('Lakehouse route: query', false, true)])).toBeNull();
+    expect(fallbackNote('lakehouse', [line('Eventhouse route: command log', false, true), line('Lakehouse route: query', true)])).toBeNull();
+    expect(fallbackNote('eventhouse', null)).toBeNull();
+    expect(fallbackNote(null, [line('Lakehouse route: query', false)])).toBeNull();
+  });
+  it('says why the page is on the Lakehouse copy when the Eventhouse route fails', () => {
+    const said = fallbackNote('lakehouse', [line('Eventhouse route: service principal', false), line('Lakehouse route: query', true)]);
+    expect(said).toContain('from the Lakehouse copy now, minutes old');
+    expect(said).toContain('tries the Eventhouse again every two minutes');
+    // A failure of the route in use is the twin's own trouble: the lines say it, and no note softens it.
+    expect(fallbackNote('lakehouse', [line('Eventhouse route: query', true), line('Lakehouse route: query', false)])).toBeNull();
   });
 });

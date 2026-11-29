@@ -15,9 +15,9 @@ from pathlib import Path
 import json
 import re
 
-from .cloud import SQL_RESOURCE, UNREACHED, CloudError, FabricError, operation, run_notebook
+from .cloud import SQL_RESOURCE, UNREACHED, CloudError, FabricError, run_notebook
 
-from operations_agent import decode_definition, differences, encode_definition, find_action  # noqa: E402  (found through the path .cloud sets)
+from operations_agent import decode_definition, differences, find_action  # noqa: E402  (found through the path .cloud sets)
 import remediation_spec  # noqa: E402
 from .core import Blocked, Options, Probe, Step, blocked, done, todo, unverified
 from .steps import (DATA_AGENT, MODEL, NOTEBOOKS, ONTOLOGY, OPERATIONS_AGENT, REPORT, after, confirmation,
@@ -161,42 +161,27 @@ The runner looks for an item of type OperationsAgent with that name. It does not
 # --------------------------------------------------------------------------- the operations agent, as far as an API goes
 # Asked for on 26 November 2026 ("so there is no way to automate the creation of the two agents?", then the choice of the
 # documented part). Microsoft's reference has Create Operations Agent, in preview and for a person only, with a definition
-# that holds the instructions, the data source and the actions. For the playbook, which holds the rules, it says to send an
-# empty object until its schema is published: the rules are generated in the portal, and reading and starting stay a
-# person's. The part is named Configurations.json, as the definition article has it and as this tenant returned it on
-# 24 November 2026.
+# that holds the instructions, the data source and the actions; for the playbook, which holds the rules, it says to send
+# an empty object until its schema is published. The runner sent exactly that on 27 November 2026, on the first tenant it
+# was tried on, and Fabric answered 400 InvalidInput: "No rule definitions available in the playbook". Rules are written
+# by the portal alone, so the request cannot be made to pass without guessing at a form nobody has published. The runner
+# no longer sends it: the agent is created in the portal, as its rules always were, and the plan says so before the apply
+# in the place of an apply that stops on a refusal. What the opt-in still gives is the look. Get Operations Agent
+# Definition (preview) answered on that tenant, and it tells a playbook and a started agent from an item that merely exists.
 AGENT_TEXT = "fabric/operations-agent/agent-setup.txt"
-AGENT_PART = "Configurations.json"
-AGENT_FORMAT = "OperationsAgentV1"
-AGENT_YOURS = f"""The runner created the operations agent {OPERATIONS_AGENT} with its instructions and the KQL database as its data source, and left it stopped. The rules are yours: Fabric publishes no way to write a playbook.
-1. In the workspace open {OPERATIONS_AGENT}. On Agent setup the instructions are filled in, and Knowledge names the KQL database.
+AGENT_CREATE = f"""The operations agent is created in the portal. Fabric's API takes no agent without the rules of a playbook, and only the portal writes those (seen on 27 November 2026).
+1. In the workspace: New item, Operations agent, name {OPERATIONS_AGENT}. The runner looks for an item of that name.
+2. Agent setup: paste the text of {AGENT_TEXT} into the one box, and add the KQL database as its data source. Save.
+Its playbook, the Teams app and its start are the next step, which the same apply names when it gets there."""
+AGENT_YOURS = f"""The rules of the operations agent {OPERATIONS_AGENT} are yours to generate and to read: Fabric publishes no way to write a playbook.
+1. In the workspace open {OPERATIONS_AGENT}. Agent setup shows the instructions, and Knowledge names the KQL database.
 2. Select Generate playbook. Read its rules before you start the agent; step 9 of docs/09-deployment-guide-phase3.md has the table to compare with: gearbox vibration crosses above 4, crosses above 5.5, gearbox oil temperature crosses above 72.
 3. In Teams, install the app Fabric Operations Agent. The agent writes to the person who created it.
 4. Back in Fabric, select Start.
 Then run the same apply again: it reads the agent's definition, and looks for a playbook and for an agent that is started."""
-
-
-def agent_document(ctx) -> dict:
-    """The definition the runner creates the agent with: the documented fields, an empty playbook, stopped."""
-    database = need_item(ctx, "KQLDatabase", name(ctx, "EVENTHOUSE_NAME"))["id"]
-    return {"configuration": {"instructions": (ctx.root / AGENT_TEXT).read_text(encoding="utf-8"),
-                              "dataSources": {database: {"id": database, "type": "KustoDatabase", "workspaceId": workspace_id(ctx)}},
-                              "actions": {}},
-            "playbook": {}, "shouldRun": False}
-
-
-def act_create_agent(ctx) -> None:
-    body = {"displayName": OPERATIONS_AGENT,
-            "description": f"Northwind Ridge wind farm demo, deployment {ctx.cfg['DEPLOYMENT_SUFFIX']}: watches the gearboxes.",
-            **encode_definition(AGENT_PART, agent_document(ctx))}
-    body["definition"]["format"] = AGENT_FORMAT          # as the sample request of Create Operations Agent has it
-    try:
-        operation(ctx, "operations-agent", lambda: ctx.fabric.call("POST", f"workspaces/{workspace_id(ctx)}/operationsAgents", body))
-    except CloudError as error:
-        if error.code == UNREACHED:
-            raise
-        raise Blocked(f"Fabric did not create the operations agent from its definition: {error}",
-                      OPERATIONS_AGENT_STEPS + "\nThat line of Fabric's is what to send me. The runner does not try another form of the request.") from None
+STOPPED_FOR_5B = (" If you stopped it to change it for Phase 5b: put the Phase 5b instructions in first "
+                  "(fabric/operations-agent/phase5b-agent-setup.txt, Agent setup), or start it again. With those instructions in "
+                  "place this step reads done, and the step p5b.agent says what is left")
 
 
 def agent_state(ctx) -> dict:
@@ -242,23 +227,25 @@ def p3_agent_started(ctx) -> Probe:
         return todo("the agent has no playbook yet")
     rules = "a playbook" if state["rules"] is None else f"a playbook with {state['rules']} rule{'s' if state['rules'] != 1 else ''}"
     if not state["running"]:
-        return todo(f"the agent has {rules} and is not started")
+        # 27 November 2026: the agent was stopped to give it its Phase 5b action before the apply of Phase 5 had run.
+        # This step then read as undone, the plan showed drift, and the apply could not reach the step that imports the
+        # notebook the action needs.
+        return todo(f"the agent has {rules} and is not started." + (STOPPED_FOR_5B if ctx.options.phase5bc else ""))
     return done(f"operations agent {OPERATIONS_AGENT}: {rules}, started. Whether its message reaches Teams, the runner cannot read")
 
 
 def agent_steps_with_the_api() -> list[Step]:
     return [
-        Step("p3.operations_agent_item", "phase3", "Operations agent created, with its instructions and its data source",
+        Step("p3.operations_agent_item", "phase3", "Operations agent created in the portal, with its instructions and its data source",
              lambda ctx: (done(f"operations agent {OPERATIONS_AGENT} exists") if item(ctx, "OperationsAgent", OPERATIONS_AGENT) else todo())
              if workspace_id(ctx) and item(ctx, "KQLDatabase", name(ctx, "EVENTHOUSE_NAME")) else after("p1.eventhouse"),
-             act_create_agent, needs=("preview:operations-agent",), inputs=(AGENT_TEXT,), wait_seconds=60,
-             writes=f"the operations agent {OPERATIONS_AGENT}: the instructions of {AGENT_TEXT}, the KQL database as its data source, "
-                    "no action, no playbook, not started",
-             basis="Operations Agent - Create Operations Agent (preview, a person only); Operations agent definition", proof="none"),
+             manual=AGENT_CREATE, inputs=(AGENT_TEXT,),
+             basis="none: portal only. Create Operations Agent (preview) was refused with the documented empty playbook on "
+                   "27 November 2026", proof="live"),
         Step("p3.operations_agent", "phase3", "Operations agent: playbook generated and read, agent started, Teams app installed",
              p3_agent_started, manual=AGENT_YOURS,
              basis="Operations Agent - Get Operations Agent Definition (preview), for the look; the playbook and the start: portal only",
-             proof="none"),
+             proof="live"),
     ]
 
 
@@ -304,8 +291,8 @@ def phase3(options: Options) -> list[Step]:
                  lambda ctx: (done(f"an item {OPERATIONS_AGENT} exists. That is not proof that the agent is configured, running or "
                                    "delivering to Teams: the runner cannot read any of that")
                               if item(ctx, "OperationsAgent", OPERATIONS_AGENT) else todo()) if workspace_id(ctx) else after("p1.workspace"),
-                 manual=OPERATIONS_AGENT_STEPS + "\nTo have the runner create the agent with its instructions and its data source, so that "
-                 "only the playbook and the start are yours: --allow-preview operations-agent.",
+                 manual=OPERATIONS_AGENT_STEPS + "\nWith --allow-preview operations-agent the runner reads the agent's definition (a "
+                 "preview API) and says whether it has a playbook and is started. Without it, all it sees is that the item exists.",
                  basis="none: portal only (preview)", proof="live")]),
     ]
 
@@ -583,8 +570,23 @@ def lakehouse_route(ctx) -> dict:
         return {"error": ctx.redact(text.strip()[-400:]) or f"the probe ended with exit code {code}"}
 
 
+# The SQL endpoint follows new data while it is in use, and the probe is often the first to ask it in a long time: on
+# 25 November 2026 it found no rows, and 7,548 three and a half minutes later with nothing changed. The first question
+# is what wakes it, so the question is asked again: ROUTE_PROBES times in one apply, ROUTE_PAUSE seconds apart. It reads
+# and writes nothing. Only "no rows" is waited for; a probe that could not ask is another matter and is not repeated.
+ROUTE_PROBES = 3
+ROUTE_PAUSE = 120
+
+
 def gate_route_act(ctx) -> None:
     seen = lakehouse_route(ctx)
+    for again in range(2, ROUTE_PROBES + 1):
+        if seen.get("error") or seen.get("rows"):
+            break
+        ctx.say(f"      . the SQL endpoint of the Lakehouse shows no telemetry of the last 60 minutes. It lags after a time without "
+                f"use, and a question wakes it: asking again in {ROUTE_PAUSE} s ({again} of {ROUTE_PROBES})")
+        ctx.sleep(ROUTE_PAUSE)
+        seen = lakehouse_route(ctx)
     if seen.get("error"):
         # The probe did not get to ask, or the endpoint refused: not the case of an endpoint that is behind.
         raise Blocked(f"Lakehouse route: {seen['error']}.",
@@ -593,10 +595,12 @@ def gate_route_act(ctx) -> None:
                       "folder of this deployment is not built: the step p4.scaffold of the next apply builds it. If it names a "
                       "sign-in or a permission, send me the line.")
     if not seen.get("rows"):
-        raise Blocked("Lakehouse route: the query ran and found no telemetry in the last 60 minutes.",
+        raise Blocked(f"Lakehouse route: the query ran and found no telemetry in the last 60 minutes, {ROUTE_PROBES} times in "
+                      f"{(ROUTE_PROBES - 1) * ROUTE_PAUSE} seconds.",
                       "If the Eventhouse has fresh telemetry (python3 tools/deploy.py status), the SQL endpoint is only behind, which "
                       "it is after a time without use: run apply again in a few minutes. Seen on 25 November 2026: no rows, and "
-                      "7,548 rows three and a half minutes later.")
+                      "7,548 rows three and a half minutes later. In the Lakehouse, its SQL analytics endpoint, Refresh brings it "
+                      "up to date at once.")
     live = freshness(ctx) if data_flow(ctx) else {}
     ctx.state.note("p4.gate_data_route", passed=(
         f"SQL probe with the operator's token: {seen['rows']} rows from {seen.get('turbines')} turbines in the last 60 minutes, the "
@@ -646,7 +650,7 @@ def phase4(options: Options) -> list[Step]:
         Step("p4.eventhouse_principal", "phase4", "Real-time values: the service principal (left out with --lakehouse-only)",
              lambda ctx: todo("not looked at: optional, and the runner neither creates an app registration nor grants it a role"),
              optional=True, observable=False, manual="When you want the twin 40 seconds behind the turbines instead of minutes:\n"
-             "bash app/create-principal.sh\nIt finds the workspace and the app folder of the current deployment by itself, creates an app registration with a secret and gives "
+             "bash app/create-principal.sh\nWith this deployment's settings in front of it, it takes the workspace and the app folder of this deployment, creates an app registration with a secret and gives "
              "it Viewer in the workspace; step 7 of docs/11-deployment-guide-phase4.md. Without it the twin runs on the Lakehouse route.",
              basis="app/create-principal.sh", proof="live"),
     ]
@@ -732,20 +736,24 @@ ACTION_NOTEBOOK = "12_send_edge_command"
 
 AGENT_5B = f"""Phase 5b changes the operations agent {OPERATIONS_AGENT} in place: one rule on the table GearboxDecisionLive in the place of the
 three of Phase 3, a message that begins with what acting and not acting cost, and the action 'Curtail turbine', which runs
-notebook {ACTION_NOTEBOOK}. The change is yours. In this order:
+notebook {ACTION_NOTEBOOK}. The change is yours, and its time is when an apply has stopped at this step: the action needs the
+notebook {ACTION_NOTEBOOK} in this workspace, and the apply imports it first (step p5a.notebook). Leave the agent as it is until then.
+In this order:
 A. The instructions and the action. Either let the script try them through Fabric's API:
-       ENV_FILE=<this deployment's demo.env> bash infra/09-remediation-agent.sh
+       bash infra/09-remediation-agent.sh
    It saves the agent's definition first and changes nothing when Fabric refuses, which Fabric did on 24 November 2026;
    what I take for the cause is corrected and has not run since. "Wrote the Phase 5b instructions and the action": go to B.
    Or by hand, also when the script was refused (step 4, the part headed "By hand", of docs/13-deployment-guide-phase5b.md):
    1. Open {OPERATIONS_AGENT}, select Stop.
    2. Agent setup, Agent instructions: replace the whole text with fabric/operations-agent/phase5b-agent-setup.txt. Knowledge stays the KQL database.
-   3. Actions, Add action, Fabric item: the notebook {ACTION_NOTEBOOK}. Action name 'Curtail turbine'; the description, and the description of
-      each of the four parameters (turbine, percent, duration, requested_by), from fabric/operations-agent/phase5b-action.txt. Save.
+   3. Actions, Add action, Fabric item: choose this deployment's workspace first, then the notebook {ACTION_NOTEBOOK}. (The list offers
+      the notebooks of every workspace you can see, and one of the same name in another workspace would send to another edge.) Action name
+      'Curtail turbine'; the description, and the description of each of the four parameters (turbine, percent, duration, requested_by),
+      from fabric/operations-agent/phase5b-action.txt. Save.
 B. In the portal, always: Generate playbook, read its one rule (GearboxVibration of GearboxDecisionLive, per TurbineId, crosses above 4,
    action Curtail turbine), then Start. Nothing but the portal generates a playbook.
 The runner then reads the agent's definition: the instructions, the action and its notebook, a playbook, started.
-To see what it sees: ENV_FILE=<this deployment's demo.env> bash infra/09-remediation-agent.sh --show"""
+To see what it sees: bash infra/09-remediation-agent.sh --show"""
 
 SHOW_5 = """Everything of Phase 5 that sends nothing is in place. Showing it is yours, from the guides:
   bash infra/08-create-command-path.sh        switches the command path on (docs/12-deployment-guide-phase5a.md, from step 3)

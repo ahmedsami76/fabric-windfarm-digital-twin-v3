@@ -106,13 +106,22 @@ log "Done"
 az iot ops show --name "$AIO_INSTANCE_NAME" --resource-group "$RESOURCE_GROUP" \
   --query "{name:name, state:properties.provisioningState, location:location}" --output table
 
+# The extension's name and identity, for step 6.5 of the guide by hand. One question, with a time limit: on 27 November
+# 2026 the second of two such questions got no answer on the workstation, and the Azure CLI waited fifteen minutes for
+# it (three tries of 300 seconds) with everything deployed. tools/deploy.py reads the identity itself, at its own step.
 EXTENSIONS_URL="https://management.azure.com${CLUSTER_RESOURCE_ID}/providers/Microsoft.KubernetesConfiguration/extensions?api-version=2023-05-01"
 EXTENSION_FILTER="value[?properties.extensionType=='microsoft.iotoperations']"
-EXTENSION_NAME="$(az rest --method get --url "$EXTENSIONS_URL" \
-  --query "${EXTENSION_FILTER}.name | [0]" --output tsv 2>/dev/null || true)"
-EXTENSION_PRINCIPAL_ID="$(az rest --method get --url "$EXTENSIONS_URL" \
-  --query "${EXTENSION_FILTER}.identity.principalId | [0]" --output tsv 2>/dev/null || true)"
+LOOKUP_SECONDS="${EXTENSION_LOOKUP_SECONDS:-60}"
+LIMIT=()
+if command -v timeout >/dev/null 2>&1; then LIMIT=(timeout "$LOOKUP_SECONDS"); fi
+EXTENSION="$(${LIMIT[@]+"${LIMIT[@]}"} az rest --method get --url "$EXTENSIONS_URL" \
+  --query "${EXTENSION_FILTER} | [0].[name, identity.principalId]" --output tsv 2>/dev/null | tr '\t' '\n' || true)"
+EXTENSION_NAME="$(sed -n 1p <<< "$EXTENSION")"
+EXTENSION_PRINCIPAL_ID="$(sed -n 2p <<< "$EXTENSION")"
+if [[ "$EXTENSION_NAME" == "None" ]]; then EXTENSION_NAME=""; fi
+if [[ "$EXTENSION_PRINCIPAL_ID" == "None" ]]; then EXTENSION_PRINCIPAL_ID=""; fi
+NOT_READ="not read here: Azure gave no answer within ${LOOKUP_SECONDS} seconds, or has none yet"
 info "Azure IoT Operations Arc extension (its managed identity has the same name):"
-info "  name:      ${EXTENSION_NAME:-not found here; see the instance Overview page in the Azure portal}"
-info "  object ID: ${EXTENSION_PRINCIPAL_ID:-not found here}"
-info "You add this identity to the Fabric workspace in step 6.5 of the deployment guide."
+info "  name:      ${EXTENSION_NAME:-$NOT_READ; see the instance Overview page in the Azure portal}"
+info "  object ID: ${EXTENSION_PRINCIPAL_ID:-$NOT_READ}"
+info "You add this identity to the Fabric workspace in step 6.5 of the deployment guide. tools/deploy.py reads it itself."

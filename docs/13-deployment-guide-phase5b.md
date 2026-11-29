@@ -51,6 +51,7 @@ Phase 3 gave the operations agent eyes: it notices a gearbox that starts to run 
 - **The edge VM is running** (`bash infra/vm.sh status`). It stops every day at 08:00 UTC, which is 02:00 in Houston.
 - You are signed in on the workstation with `az login` **as the account that created the agent**. The Fabric API takes the calls of step 4 from a signed-in user only, not from a service principal or a managed identity.
 - The twin of Phase 4 is not needed, and shows the whole story without a query if you have it open.
+- **In a deployment made with `tools/deploy.py`: the apply first.** Run the plan and the apply with `--enable-phase5-isolated-simulator` before you touch the agent, and leave the agent as it is, started, until that apply stops at `p5b.agent`. The apply does steps 1 and 2 of this guide and imports the notebook the action of step 4 needs; it stops at `p5b.agent` and prints step 4, "By hand", and step 5, which are yours. An agent stopped before that apply makes the plan show `DRIFT` at `p3.operations_agent`, and the apply ends there, before the notebook is imported: that happened on 27 November. If it has happened: put the instructions of step 4 in (the first two points of "By hand"), plan again, and apply; with those instructions in place the runner counts the agent as being changed and goes on. The command path is provisioned switched off, and stays off until you switch it on in step 6.
 
 Time: about 30 minutes for steps 1 to 5. Step 6 takes 25 to 35 minutes of clock time, most of it waiting.
 
@@ -163,7 +164,7 @@ Use this if the script ends with `The agent was not changed through the Fabric A
 
 1. Select **Stop**.
 2. On **Agent setup**, in **Agent instructions**, replace the whole text with the content of `fabric/operations-agent/phase5b-agent-setup.txt`. **Knowledge** stays the KQL database `WindFarmEH`.
-3. Under **Actions**, select **Add action**, then **Fabric item**. Browse to the notebook `12_send_edge_command` and select it. If the page then asks for a function or a job, take the one that runs the notebook. A dialog **Add action** opens on its first page, **Action details**.
+3. Under **Actions**, select **Add action**, then **Fabric item**. **Choose this deployment's workspace first**, then the notebook `12_send_edge_command` in it. The picker offers the notebooks of every workspace you can open, and where the demo has been deployed more than once it lists a notebook of that name for each: the one of another workspace sends its command to that workspace's edge. On 27 November that is what was picked, most likely; `bash infra/09-remediation-agent.sh --show` and the runner's step `p5b.agent` both say which workspace the action's item is in. If the page then asks for a function or a job, take the one that runs the notebook. A dialog **Add action** opens on its first page, **Action details**.
 4. Enter the **Action name** `Curtail turbine` and the **Action description** from `fabric/operations-agent/phase5b-action.txt`.
 5. Under **Parameters**, Fabric has listed the notebook's parameters by itself, each with the type `string`; names and types cannot be changed. There must be exactly four: `turbine`, `percent`, `duration`, `requested_by`. Enter the **Description** of each from that file; **Next** stays grey until every row has one.
 
@@ -215,6 +216,8 @@ It changes nothing. It prints how the agent is set up and writes its definition,
 
 Measured in the simulator on WT-03 with a fault of severity 0.2 that was held, averages over five minutes, a quarter of an hour after each change. In this wind the turbine controller joins in: its warning `GBX-OIL-TEMP-HIGH` comes at 78 °C. It is a warning. The controller does nothing about it until 88 °C, where it derates the turbine to half. That gap is where a person with the numbers in front of them can do better than wait, and it is the story of this phase.
 
+**The command path has to be on.** `bash infra/08-create-command-path.sh --show` ends with the data flow `fabric-to-windfarm-control`, and its `Mode` has to read `Enabled`. A deployment made by the runner has it switched off (`Disabled`), and nothing in Teams or in the notebook's run says so: on 27 November a proposal was approved with the path off, notebook 12 ran to its end as a job in 3 min 28 s, and no command reached the edge, then or when the path was switched on twenty minutes later. Switch it on with `bash infra/08-create-command-path.sh`, and wait for `Succeeded`, before the fault.
+
 **[Workstation]** Set the wind. It takes about eight minutes to get there, and returns to the site's weather after the time given.
 
 ```bash
@@ -234,8 +237,8 @@ What happens then. The minutes of the first four rows are from ten runs of the s
 | 3 to 4 | The vibration of WT-03 crosses 4.0 mm/s in `GearboxDecisionLive` | Block 3 of the KQL file. Twin: the halo and the nacelle of WT-03 turn amber, the ring stays green |
 | 5 to 6 | The controller raises `GBX-OIL-TEMP-HIGH`: in all five runs at 13 m/s, in three of five at 12 | Twin: the halo turns red, the alarm is in the list. `ActiveAlarms()` in the KQL database |
 | 4 to 9, plus the agent's own time | The agent's next look finds the crossing and writes | **View activity** of the agent, then Teams |
-| on approval | The notebook runs as a job; the seconds are those of step 3 | The notebook's **Recent runs**; the control topic, as in step 3 of the Phase 5a guide |
-| within a minute of the job | WT-03 is `CURTAILED` at 1,260 kW | Twin: the ring turns blue inside the red halo. Telemetry: `State`, `PowerSetpoint` |
+| on approval | The notebook runs as a job; the seconds are those of step 3. On 27 November one whole job of the agent took 3 min 28 s. Expect four to six minutes from **Yes** to the turbine, and do not approve a second time meanwhile | The notebook's **Recent runs**: one row, `In progress`, then `Succeeded`; the control topic, as in step 3 of the Phase 5a guide |
+| within a minute of the job | WT-03 is `CURTAILED` at 1,260 kW. A turbine that its own controller has already derated to that level or below, on a critical alarm, reads `DERATED` and keeps doing so until the controller lets go, five minutes after its alarm has cleared: the limit holds all the same, and the twin's card says so. A fault of severity 0.2 stays below that | Twin: the ring turns blue inside the red halo. Telemetry: `State`, `PowerSetpoint` |
 | 4 to 9 after the curtailment | The oil temperature falls under 75 °C and the controller's warning clears by itself | Twin: the halo goes from red back to amber. The alarm leaves the list |
 | from then on | Vibration stays between 4 and 5.5 mm/s, oil at 72 to 74 °C | Twin: blue ring, amber halo. The gearbox is relieved. It is not repaired |
 

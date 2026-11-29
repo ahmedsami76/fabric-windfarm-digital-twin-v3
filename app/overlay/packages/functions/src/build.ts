@@ -3,4 +3,4 @@
  * tools/build-twin-assets.py; do not edit. The connection check prints it for the page and for the
  * functions. When the two differ, an older build of one of them is still answering.
  */
-export const FUNCTIONS_BUILD = '06a62e9f97d9';
+export const FUNCTIONS_BUILD = '37e98de7a062';

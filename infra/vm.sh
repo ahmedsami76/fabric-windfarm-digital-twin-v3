@@ -172,14 +172,44 @@ point_rule_here() {
 # machine can reach port 22, opening access the way this subscription allows. Stops with
 # advice when it cannot.
 # run_without_ssh COMMAND: runs a command in the repository folder on the VM through the VM agent.
+# Once, with no second try: the command may change something on the VM, and a try that got no answer may have run.
+# The exception is a command whose caller says that it can be run twice without harm: VM_RUN_REPEATABLE=1, which
+# tools/deploy.py sets for the numbered scripts of edge/scripts, each of which skips what is there. On 27 November 2026
+# the call for 05-deploy-simulator.sh ended on the workstation after 300 seconds ("Read timed out") and the apply with
+# it; the same apply, started again, found the VM where the script had left it and finished. For such a command a try
+# without a result is followed by another, up to VM_RUN_TRIES (4) in all and VM_RUN_RETRY_PAUSE (90) seconds apart, so
+# that a run still at work on the VM can end. While it is at work Azure refuses the next ("execution is in progress"),
+# and that is waited for in the same way. Any other error ends it at once.
 run_without_ssh() {
   [[ "$*" != *"'"* ]] || die "The command must not contain single quotes; use double quotes inside it."
   log "Running on the VM as ${VM_ADMIN}, without SSH (takes at least 20 seconds; the output appears at the end)"
-  # Once, with no second try: the command may change something on the VM, and a try that got no answer may have run.
-  az vm run-command invoke --resource-group "$RESOURCE_GROUP" --name "$VM_NAME" --command-id RunShellScript \
-    --scripts "sudo -u ${VM_ADMIN} -H bash -lc 'cd ~/${REMOTE_DIR} && $*'" \
-    --query "value[0].message" --output tsv \
-    || die "Azure gave no result for the command. Whether it ran on the VM is not known: look before you run it again. A script of edge/scripts can be run again; each skips what is there."
+  local tries=1 pause="${VM_RUN_RETRY_PAUSE:-90}" try code errors answer
+  if [[ "${VM_RUN_REPEATABLE:-}" == "1" ]]; then tries="${VM_RUN_TRIES:-4}"; fi
+  errors="$(mktemp)"
+  for ((try = 1; try <= tries; try++)); do
+    code=0
+    answer="$(az vm run-command invoke --resource-group "$RESOURCE_GROUP" --name "$VM_NAME" --command-id RunShellScript \
+      --scripts "sudo -u ${VM_ADMIN} -H bash -lc 'cd ~/${REMOTE_DIR} && $*'" \
+      --query "value[0].message" --output tsv 2>"$errors")" || code=$?
+    cat "$errors" >&2
+    if [[ $code -eq 0 ]]; then
+      rm -f "$errors"
+      printf '%s\n' "$answer"
+      # A command that ends with an error on the VM is reported in the message, and az itself still ends with 0.
+      if [[ "$answer" == "Enable failed"* ]]; then
+        die "The command ended with an error on the VM: the VM agent's answer above begins with 'Enable failed'."
+      fi
+      return 0
+    fi
+    if [[ $try -lt $tries ]] && grep -qiE 'timed out|timeout|connection (aborted|reset|refused)|max retries exceeded|execution is in progress' "$errors"; then
+      warn "No result from Azure for the command (try ${try} of ${tries}). It skips what is there, so it is run again: in ${pause} seconds, for a run that is still at work on the VM to end."
+      sleep "$pause"
+      continue
+    fi
+    break
+  done
+  rm -f "$errors"
+  die "Azure gave no result for the command. Whether it ran on the VM is not known: look before you run it again. A script of edge/scripts can be run again; each skips what is there."
 }
 
 # What the scripts on the VM use of this repository, as one command that prints a digest of it. It runs here and, through

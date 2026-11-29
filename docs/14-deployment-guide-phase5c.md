@@ -229,7 +229,7 @@ If it says you are not signed in, run `npx rayfin login` in the same terminal an
 
 **[Fabric]** Open **WindFarmTwin** and select the badge at the top right for the connection check.
 
-**Check.** The three `build` lines read `06a62e9f97d9`, and the Eventhouse route has a new last line:
+**Check.** The three `build` lines read `37e98de7a062`, and the Eventhouse route has a new last line:
 
 ```text
 PASS  Eventhouse route: command log: … lines in the last 24h, … limits in force
@@ -237,7 +237,7 @@ PASS  Eventhouse route: command log: … lines in the last 24h, … limits in fo
 
 If that line says `SKIP … not there`, step 1 did not run in this database; the line quotes what the database said.
 
-The last line of the check, `Lakehouse route: query`, may say `FAIL … found no telemetry in the last 60 minutes` while everything above it passes. That happened on 25 November. The twin reads the Eventhouse, so nobody had asked the Lakehouse's SQL endpoint for a long time, and by Microsoft's page on that endpoint it follows new data only while it is in use ([SQL analytics endpoint performance considerations](https://learn.microsoft.com/en-us/fabric/data-engineering/sql-analytics-endpoint-performance)). Select **Check again** a few minutes later: on 25 November it passed three and a half minutes after it had failed, with the newest row 2 minutes old. From this build on the line says so itself.
+The last line of the check, `Lakehouse route: query`, may say `FAIL … found no telemetry in the last 60 minutes` while everything above it passes. That happened on 25 November. The twin reads the Eventhouse, so nobody had asked the Lakehouse's SQL endpoint for a long time, and by Microsoft's page on that endpoint it follows new data only while it is in use ([SQL analytics endpoint performance considerations](https://learn.microsoft.com/en-us/fabric/data-engineering/sql-analytics-endpoint-performance)). Select **Check again** a few minutes later: on 25 November it passed three and a half minutes after it had failed, with the newest row 2 minutes old. The line says so itself. It happened again on 27 November, in a deployment an hour old, and that one `FAIL` under seven `PASS` was read as a broken twin. Since build `37e98de7a062` the check adds a sentence under its lines when the route in use passes and the other fails: `The twin takes its live values from the Eventhouse now. The Lakehouse route is what it falls back to, and a FAIL in its lines changes nothing on the page while the Eventhouse route answers.`
 
 Then look at the page while WT-07 is limited (send the curtailment of step 4 again if it has ended):
 
@@ -252,6 +252,8 @@ Then look at the page while WT-07 is limited (send the curtailment of step 4 aga
   ```
 
   In a weak wind a fifth line says that the wind gives less than the limit, so the power is not held down. Further down, the controller's own note `POWER-CURTAILED Power limited by remote setpoint` is listed, and **Commands, last 24 hours** lists what this turbine was told.
+- **The state under the turbine's name need not read Curtailed.** A turbine reads `Curtailed` when a command is what holds it down, and `Derated` when its own controller holds it down on one of its alarms. When both hold, the controller's word comes first and the state reads `Derated`. The card then has one more line: `The turbine reads Derated, not Curtailed: its own controller holds it at or below this level too, on one of its alarms. It reads Curtailed once the controller lets go while this limit still holds.` On 27 November the agent's limit of 30 percent reached WT-07 while the controller had derated it to 30 percent for a critical gearbox vibration. The card showed the limit, the list said `in force, already so before`, the state stayed `Derated`, and the question was when it would change. It changes when the critical alarm has cleared and five more minutes have passed, if the limit still holds then; from that reading on the card says `It reads Curtailed now, which a turbine does when a command is what holds it down.`
+- **Possible in this wind** now names both of its figures, as in the picture of the preview in the Phase 4 guide: `3.58 MW`, then `delivered 1.25 MW · 2.32 MW below · 65.0% · $89 an hour · limited by a command · 5 min averages`. The large figure above it is the newest reading and the line compares averages of five minutes, so in the minutes after a limit or a derate has ended the two stand apart. Until this build the line showed only what was missing: on 27 November the panel of a turbine read 2.87 MW in large figures over `1.97 MW · 0.55 MW below`, minutes after a derate had ended, and looked like a contradiction.
 - **Active alarms** in the top bar stays at what it was. The controller's note about the limit is a note, not an alarm: it is listed in grey and not counted. (In the first build of this phase, `b0a8ce151d05`, it was counted, and a limit sent by hand showed a red `1`.)
 - At the lower left, the panel of the alarms has a second tab, **Commands**, with the commands of the last 24 hours for the whole site. A command to all twelve turbines is one line.
 
@@ -284,7 +286,7 @@ Have the twin open on WT-03, and the command center with `history()` ready.
 | When | What happens | Where it shows now |
 |---|---|---|
 | Minutes 3 to 9 after the fault | Vibration crosses 4 mm/s, the controller warns on oil temperature, the agent writes to Teams | As in Phase 5b: amber and red in the twin, the message in Teams |
-| On approval | The agent starts notebook 12 as a job. On 24 November the job needed 105 and 153 seconds before the notebook started | The notebook's **Recent runs** |
+| On approval | The agent starts notebook 12 as a job. On 24 November the job needed 105 and 153 seconds before the notebook started; on 27 November one whole job took 3 min 28 s. Count on four to six minutes from **Yes** to the turbine | The notebook's **Recent runs** |
 | Seconds after the notebook's send | The edge takes the command and logs it | Twin, within half a minute: the card on WT-03 begins **Limit on its way**, asked by `operations agent WindFarmGearboxWatch`, and under it `Approval: recorded in Teams and in the agent's activity, not in this record` |
 | One round of telemetry later | WT-03 reports the limit | Twin: the card says **Limited: 1,260 kW**, with `Confirmed by the telemetry N s after the edge took the command`; the ring is blue; **Limited by command** is `1 of 12`. `history()`: `in force` |
 | 4 to 9 minutes later | The oil temperature falls and the controller's warning clears | Twin: the alarm leaves the list, the card stays |
@@ -323,6 +325,8 @@ Have the twin open on WT-03, and the command center with `history()` ready.
 | Step 5: the card says `the command log has no line for it` | The limit was set before step 3, or more than 24 hours ago | Send a new one |
 | The card begins `Limit in the last reading` | No telemetry has arrived since before the limit's time ended | The badge at the top says how old the values are. Start the edge VM, or find where the telemetry stops ([troubleshooting.md](troubleshooting.md)); the card goes with the next reading |
 | A line reads `in force, already so before` | The turbine's setpoint was at or below the limit before the command: an earlier limit, or the controller's own derate | Nothing to do. The edge took the command; the telemetry cannot show that the turbine followed it, and the line says so |
+| The card shows a limit and the turbine's state reads `Derated`, not `Curtailed` | Both hold it down: the command, and the turbine's own controller on a critical alarm. The controller's word is the state | Nothing to do. The card says so since build `37e98de7a062`. The state turns `Curtailed` when the alarm has cleared and five minutes have passed, if the limit still holds |
+| A proposal was approved in Teams, notebook 12 shows `Succeeded` in **Recent runs**, and the twin's list has no line for it | The command path is switched off, which is how the runner leaves it | `bash infra/08-create-command-path.sh --show`; switch it on with the same script without `--show`. A command written while the path was off did not arrive afterwards on 27 November: have the agent propose again, or send one with the command center |
 
 ## How it works
 

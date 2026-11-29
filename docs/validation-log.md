@@ -2,7 +2,9 @@
 
 The record of `fabric-windfarm-digital-twin-v3`, kept from its first day, 27 November 2026. As in the logs of the repositories before it: **seen** means output or a screen was sent to me, **reported** means the user said so, **not run** means nobody has run it. The logs of the earlier repositories stayed with them; [06-lineage.md](06-lineage.md) says where.
 
-**Nothing of this repository has run on a tenant.**
+**Version 3.0.3 of this repository was deployed on a tenant on 27 November 2026**, with the runner: one deployment from nothing, Phases 1 to 4 and the provisioning of Phase 5, and that evening the operations agent's first command through the edge. [The record of that run](#the-first-deployment-on-a-tenant-27-november-2026) is below. **What version 3.0.4 changed after it has not run on a tenant.**
+
+This log does not name the tenant, the subscription or the resources of that run, as it names none of the runs before it: the deployment is "the deployment".
 
 ## Issues
 
@@ -11,6 +13,7 @@ The record of `fabric-windfarm-digital-twin-v3`, kept from its first day, 27 Nov
 | 1, version 3.0.1 | 27 November 2026, 02:47 Houston time, as `fabric-windfarm-digital-twin-v3.zip` | The repository itself: everything below |
 | 2, version 3.0.2 | 27 November 2026, 03:19 Houston time, as `changes-v3-2.zip` against issue 1, and the full archive | Possible power against delivered power in the twin, with the gap in dollars an hour: [the second issue](#second-issue-possible-power-against-delivered-power) |
 | 3, version 3.0.3 | 27 November 2026, 10:53 Houston time, as `changes-v3-3.zip` against issue 2, and the full archive | The edge holds a command from Fabric to its word, the log and the twin say only what is known, three amends to the runner, and an option of the clean-up: [the third issue](#third-issue-what-a-command-and-its-record-may-claim) |
+| 4, version 3.0.4 | 28 November 2026, 17:35 Houston time, as `changes-v3-4.zip` against issue 3, and the full archive | What the first deployment on a tenant taught: a gate that does not ask a healthy site for an alarm, waits where waiting helps, the operations agent made in the portal, a runner that ends what it prints with the line to run next, and the twin's words for a limit beside a derate: [the fourth issue](#fourth-issue-what-the-first-deployment-taught) |
 
 ## What was asked
 
@@ -236,3 +239,159 @@ Everything, on a tenant. The points the first run can show are numbers 38 to 41 
 | Tests and scenarios | `simulator/tests/test_control_guard.py`, `simulator/tests/conftest.py`, `simulator/tests/test_anomalies_and_commands.py`, `simulator/tests/test_command_log.py`, `simulator/tests/test_deploy_runner.py`, `simulator/tests/test_phase5.py`, `simulator/tests/test_phase5_center.py`, `app/test/commands.spec.ts`, `app/test/functions.spec.ts`, `tools/script-tests/run.sh`, `tools/script-tests/stubs/az` |
 | Documents | `docs/17-phase5-rehearsal.md`, `README.md`, `VERSION`, `app/README.md`, `simulator/README.md`, `docs/01-deployment-guide-phase1.md`, `docs/02-demo-runbook.md`, `docs/03-roadmap.md`, `docs/06-lineage.md`, `docs/12-deployment-guide-phase5a.md`, `docs/13-deployment-guide-phase5b.md`, `docs/14-deployment-guide-phase5c.md`, `docs/15-deployment-runner.md`, `docs/16-first-deployment.md`, `docs/data-contracts.md`, `docs/troubleshooting.md`, `docs/validation-log.md` |
 | Pictures, taken again from the preview: the card and the tab with the new words | `docs/images/phase5c-twin-limit.jpg`, `docs/images/phase5c-twin-commands.png` |
+
+## The first deployment on a tenant, 27 November 2026
+
+The first run of this repository on a tenant, with version 3.0.3 and the runner, by the user, on his workstation under WSL. One deployment from nothing: its own resource group, VM and workspace, in a subscription that had held the demo before, on a Fabric capacity that existed (an F16). Everything in this section was **seen**: the output or the screen was sent to me while it ran, and I answered while it ran. Times are Houston time; the run's own records are in UTC, six hours ahead.
+
+**Where it ended:** `provisioned yes: 49 of 49 steps complete` at 16:02, with Phases 1 to 4 and Phase 5 behind its option. At 16:44 the edge took a curtailment that the operations agent had proposed and a person had approved in Teams, and the twin showed it. Not done by the end of the day: `--app-check`, `--confirm p3.agent_message`, and so `demo-ready yes`; the rehearsal of [17-phase5-rehearsal.md](17-phase5-rehearsal.md) with its sheet.
+
+### The run, stop by stop
+
+| Time | What was run or asked | What happened | Whose it was |
+|---|---|---|---|
+| 11:05 | The apply line of a plan, with `--approve-role-changes` added to it | `REFUSED`: the approvals of the apply were not those of the plan. The refusal printed two lists of options and no way on | The line was not the one the plan had printed. The refusal's wording: mine (finding 33) |
+| 11:06 | A new plan, then an apply with `--approve PLAN` | `REFUSED  You approved plan PLAN`. The word of my instructions had been typed as it stood | My instructions wrote `PLAN`, `SUFFIX`, `REGION` (finding 33) |
+| 11:14 | "can you please provide a minimal version of (a quick start) or minial setup guide as it's always confusing to get started given the verbose setup guide you have provided" | A quick start in the reply | Asked |
+| about 11:15 to 12:02 | The apply | Resource group, VM, edge host, the Azure Arc connection in about 5 minutes, Azure IoT Operations in about 38, of which the last 15 were one question of the script that got no answer (finding 36). Then `FAILED p1.simulator`: the call that starts the script on the VM, through the VM agent, got no answer in 300 seconds. 7 of 25 | A connection of the workstation; that the apply ended on it: mine (finding 29) |
+| 12:02 to 12:53 | The same apply again | It found the simulator installed and went on: workspace, Eventhouse, KQL, Lakehouse, shortcuts, eventstream, the data flow, the telemetry gate, the reference upload, the notebooks, the history in about 10 minutes. Then `blocked p1.gate_lakehouse`. 24 of 25 | |
+| 12:53 | | The block quoted Fabric's reason for the failed run: `System cancelled the Spark session due to statement execution failures`. Nothing about a table | The gate's reason was not shown: mine (finding 26) |
+| 12:54 | "if there are multiple timely failures why don't we implement a wait and retry logic?" | I took the block for the delay of a first write to OneLake, and said to wait and apply again | Asked. My reading was a guess, and wrong |
+| 13:04 | The same apply | The same block | |
+| 13:07 | The Spark driver's log of the run | It said nothing about the cause either | |
+| 13:12 | On my advice: the gate notebook opened in the browser, **Run all** | `Deployment gate passed: 0 tables read.` By hand the notebook has no list of tables | My advice (finding 27) |
+| 13:13 | The file the failed run had written, `Files/deployment/gate-phase1.json` | `"failures": ["AlarmEvents: 0 rows, expected at least 1"]`. Twenty tables had rows; the site had no alarm, because nothing was wrong with it | **The gate's defect, mine** (finding 25) |
+| 13:30 | The same apply | `A run of 90_deployment_gate is under way in Fabric that this deployment has no record of`: the session the run by hand had left open | The consequence of my advice (finding 27) |
+| 13:31 | `AlarmEvents \| count` in a queryset | 0 | |
+| 13:33 | A limit on one turbine for five minutes with the simulator's tool, to raise the controller's note `POWER-CURTAILED` | `curtailed`. I had first advised a gearbox fault of severity 0.2, which raises no alarm at that wind | The workaround. The first advice: mine (finding 28) |
+| 13:41, 13:44 | The same apply, twice | The same block, twice: the notebook's session was still open. `AlarmEvents \| count`: 3 | |
+| about 13:50 | The same apply, after the session had ended | The gate passed. **Phase 1 complete, 25 of 25** | |
+| 14:29 | The plan and apply up to Phase 4, with `--allow-preview data-agent-sdk --allow-preview operations-agent` | Phase 2 and the data agent ran. Then `blocked p3.operations_agent_item`: Fabric answered the request that creates the agent with `400 InvalidInput`, "No rule definitions available in the playbook". 36 of 43 | The request is the one Microsoft's reference describes, with the empty playbook its definition article asks for (finding 30) |
+| 14:29 to 15:00 | The agent made in the portal by hand: instructions, the KQL database, **Generate playbook**, the Teams app, **Start**. The apply again, more than once; "ok what's next?" twice | The runner's look read the agent's definition and passed; the app was built and deployed twice, the service principal made, the Lakehouse route probed. **`provisioned yes: 43 of 43`** | |
+| 15:03 | "but I haven't implemeneted the action and cloud to device yet" | Phase 5 is behind its own option. I gave the option, and the agent's change for Phase 5b | |
+| 15:29 | "I wasn't able to find notebook 12 for the agent's action!" | He had stopped the agent and gone to add its action. Notebook 12 is imported by the apply with Phase 5, which had not run | The order was not written anywhere (finding 31) |
+| 15:31 | Two commands pasted as one line | `error: unrecognized arguments` | |
+| 15:38 | The plan with Phase 5; then an apply with the identifier of the plan before | The plan showed `DRIFT` at `p3.operations_agent`: the agent was stopped, and the look of Phase 3 read that as a step undone. The apply: `REFUSED`, another plan | Finding 31, and 33 |
+| 15:40 | I had said to start the agent again. "the action isn't configured yet. why would I run the agent?" | He was right. The better way: put the Phase 5b instructions in, stopped; with them the step reads as being changed, and the apply goes on | My advice |
+| 15:46 | The apply | The command path made, switched off; the two tables and the function; notebooks 12 and 13 imported. Then `blocked p5b.agent`: the action added in the portal named an item that is not this workspace's notebook 12. 48 of 49 | The portal's picker lists the notebooks of every workspace. The block's hint spoke of a notebook imported again (finding 32) |
+| 15:52 | Two plans from a line of mine, with `REGION` and `ID` in it | `REFUSED`, twice. One of the lines had `--new`: a second deployment's record was started, which held nothing, and became the current one of the folder | My instructions (findings 33 and 35) |
+| 16:02 | The action added again with this workspace chosen; the apply | **`provisioned yes: 49 of 49`**, and `Also in this folder:` the second record | |
+| 16:04 | The twin's connection check | Every line of the Eventhouse route `PASS`, readings 3 seconds old. One line `FAIL Lakehouse route: query` | |
+| 16:05 | "why did the lakehouse route fail?" | The SQL endpoint of the Lakehouse lags after a time without use; the twin was not reading that route | The check did not say that the line did not matter (finding 37) |
+| 16:10 | "how do i introduce failure?" | A gearbox fault on WT-07, severity 0.8, at a wind near 14 m/s. The controller raised its critical vibration alarm and derated the turbine to 30 percent | |
+| 16:12 | The agent's message in Teams, with the action `Curtail turbine` for WT-07, 30 percent, 60 minutes | Approved: "Action submitted" | |
+| 16:20 | "how long after approving in teams will the problem resolve?" | I said three to four minutes. Notebook 12 ran as the agent's job: `Succeeded` in 3 min 28 s | My estimate was low (finding 40) |
+| 16:31 | "after about 15 mins i still don't see the command in the dashboard" | The command path was still switched off, as the runner had made it. Nothing in Teams or in the notebook's run said so. A second run of notebook 12 had started at 16:31 | Finding 41 |
+| 16:44 | The command path switched on by hand | The edge took a curtailment of WT-07. The twin: `Limited: 1,260 kW · 30 % of rated`, `Asked by operations agent WindFarmGearboxWatch`, the line about where the approval is recorded, `Since 04:44 PM · ends 05:44 PM`; in the list, `in force, already so before` | |
+| 16:45 | "the command is now showing but when should the status changed to  curtailed?" | The turbine read `Derated`: its own controller had it at 30 percent already, for a critical gearbox vibration, and that word comes first in the state. The card did not say so | Finding 38 |
+
+### What it showed that had not been seen
+
+| | Seen |
+|---|---|
+| The runner with this repository, from nothing to `provisioned yes`, 49 of 49 steps | Yes. Stopped and resumed more than a dozen times |
+| The scripts for the VM through the VM agent, with port 22 closed | Yes. During the run port 22 of the new VM was found closed, with no SSH rule and no just-in-time policy, as on 20 and 26 November; from then on every script for the VM went through the agent. The copy of the repository was on the VM by then |
+| `infra/04` started by the runner, to its end, from the workstation | Yes, about 38 minutes |
+| Notebooks 01, 02, 03, 05, 06, 07, 08, 09 and the gate notebook as jobs | Yes |
+| Block 1 of `fabric/kql/07-command-log.kql`, the function `CommandLog` of version 3.0.3, in an Eventhouse | Accepted. The twin's service principal, a viewer of the workspace, ran it |
+| Simulator 1.3.0 on the edge, taking a command from Fabric | Yes, one command |
+| The agent's Phase 5b setup made by hand and read by the runner; an action on another item found by the runner | Yes |
+| The agent's proposal, an approval in Teams, notebook 12 as the agent's job, the edge, the twin's card | Yes, once, on WT-07 |
+| `Evidence` = `already so`: a limit at the level the controller already holds | Yes, in the twin's list |
+| A command written while the command path was switched off | It did not show after the path came on, about twenty minutes later. The query of the rehearsal's step A3 was not run, so whether the data flow dropped it or the edge refused it is not known |
+
+**Measured, one run each:** the Azure Arc connection about 5 minutes; Azure IoT Operations about 38 minutes, the last 15 of them one unanswered question; notebook 02 about 10 minutes; notebook 12 as the agent's job 3 min 28 s. From the first apply that ran to `49 of 49` it was a little under five hours by the clock. That is not what a deployment takes: most of it went to the stops above, and the larger part of those to a defect and to advice of mine.
+
+**Not seen:** `--app-check` and the confirmation of the agent's message given to an apply; `demo-ready yes`; the rehearsal sheet; the times of Block 5 of the command log; what the agent's activity shows of an approval; a subscription or a tenant that had never held the demo.
+
+## Fourth issue: what the first deployment taught
+
+On 28 November 2026 at 15:16 the user wrote: "proceed with your proposed order and provide both repos (the manual one and auto one). make sure to incorporate the latest issues above." The order I had proposed on 27 November at 17:16: the findings of the run first, as this issue; then the guided tour, the markers and the part numbers; then real terrain. "Both repos" I read as this repository, which has the runner, and an edition of it for deploying by hand from the guides, made from its last issue at the end; I said so before starting and was not corrected. The two sealed repositories are not changed.
+
+Two things he had asked for during the run are in this issue: the quick start (11:14), and "why don't we implement a wait and retry logic?" (12:54).
+
+Nothing of this issue has run on a tenant.
+
+### Decisions
+
+| Decision | Why |
+|---|---|
+| The gate of Phase 1 asks that `AlarmEvents` can be read, and lets it be empty. Every other table is asked for what it was asked before. `TurbineStateChanges` stays out of the gate | An alarm is raised when something is wrong. A gate that waits for one blocks a plant in good order, which is what it did. Nobody has seen `TurbineStateChanges` read while empty, so it is not added |
+| The runner tries again in three places, each a bounded number of times and each for one named cause: a numbered script of `edge/scripts` sent through the VM agent (four tries, 90 seconds apart), the Lakehouse gate when only tables that the Eventhouse writes to OneLake are behind (three runs, 300 seconds apart), and the question to the Lakehouse's SQL endpoint when it finds no rows (three, 120 seconds apart) | "If there are multiple timely failures why don't we implement a wait and retry logic?" Each of the three is safe to repeat: the scripts skip what is there, the gate writes one small file, the question only reads |
+| Nothing else is tried again: not a notebook that writes data, not a request that changes something and was sent, not a script on the workstation, not a command for the VM that a person sends | The rule the runner was built under: no second run of something whose first outcome is not known. A wait that hides a fault costs more than a stop that names it |
+| The runner does not create the operations agent any more, and tries no other form of the request | Fabric refused the form Microsoft documents. A playbook that would be taken has a form Microsoft has not written down, and the runner guesses no payload. The agent takes about ten minutes in the portal |
+| `--allow-preview operations-agent` stays, and now means one thing: read the agent's definition | The read is a preview operation, so it stays behind an opt-in. It was seen to work, and it is what found the stopped agent and the action on the wrong notebook |
+| Whatever the runner prints ends with the line to run next, with the deployment's values in it: a preflight with the plan line, a plan with its apply line and with the same line carrying the confirmation that is due, an apply that stops with the line that goes on, a refused apply with the plan to make, an apply that finishes with a line for each thing that makes it demo-ready and with the plan of what comes after | Three refusals of the run came from lines put together by hand, three from words of my instructions typed as they stood, and "ok what's next?" was asked three times |
+| A printed line approves nothing by being printed. The plan line of the next phase carries the approvals and opt-ins of the run it follows, which are the operator's own, and takes effect only through a plan that is run and read and an apply that is a command of its own. The line with the two previews is printed beside the line without them. Phase 5 is named as off unless asked for. No line confirms a statement for the reader, except the line that follows a block which is that statement, and it says that its end is the reader's word | The rules of 25 and 26 November: an apply only with the approval of a plan; previews behind an opt-in; Phase 5 off by default |
+| A `status` that names no phase speaks of what the deployment's last plan covered | It spoke of Phase 1 unless every option of the plan was typed again, and a deployment that stood complete with Phase 5 read "25 of 25" |
+| After an update of the repository, `status` says that the approval of the last plan no longer holds and prints the plan to make. The report asks for no connection check of a build that is not deployed | An update is copied by hand over the folder of a deployment that stands. The first question then is which line to run |
+| Every script line the runner prints carries the deployment's settings in front of it. A script started by hand says which deployment it took when the folder holds more than one. `status` prints the scripts for the VM that way, and one `export` line that makes a terminal the deployment's | A plan tried out with `--new` had made a record that held nothing the current deployment of the folder, and every script typed from a guide would have worked on it |
+| The runner's own texts name no tool that sets the wind, injects a fault or limits a turbine, also where one would only be looked at | I wrote the simulator's status command into the list `status` prints. The test that keeps such words out of the runner failed, and it stands: the list has the VM's state, stop and start |
+| A word in capitals where a value belongs is refused, with what belongs there | `PLAN`, `REGION` and `ID` were typed as they stood. The words stay in the option table of the runner's document, where a value has no other name; the quick start and the first-deployment guide no longer need them |
+| No KQL is changed. That a turbine reads `Curtailed` or `Derated` beside a limit is said by the twin's page from the state it already reads | The runner does not send a changed KQL file to a deployment that has it (a known limit). A change there would have been a step by hand for the deployment that stands |
+| The text of the SQL probe is not changed; the question is asked again instead | The probe is the app's own query, kept the same in three files |
+| The quick start and the first-deployment guide are written around the one rule; the rehearsal page has no word to replace | "It's always confusing to get started" |
+| The names of the tenant, the subscription and the resources of the run are in none of these files, and identifiers of that run that had got into a test, two scenarios and a message of the runner were replaced | The rule this log began with |
+
+### Found
+
+| # | What I assumed | What is true | Source | Changed |
+|---|---|---|---|---|
+| 25 | A site that runs has rows in every live table | A site in good order has no alarm. The gate of Phase 1 asked for one row in `AlarmEvents` and blocked the deployment twice | The result file of the failed run, 27 November 13:13 | `QUIET_TABLES` in `tools/deployer/steps.py`: readable, may be empty. The step's line says `AlarmEvents readable and empty, as on a site without an alarm` |
+| 26 | Fabric's reason for a failed notebook run says why it failed | One general line for every failure of a cell. What the gate found was in the file it writes before it fails, which the runner read only after a pass | The blocks of 12:53 and 13:04 | The runner reads the file of a failed run and puts its findings into the block, table by table. Each run has a mark that comes back in the file, so that an older file is not taken for this run's |
+| 27 | "Run all" on the gate notebook shows more | By hand the notebook is given no list, reads nothing, and printed `passed: 0 tables read`. Its session then counted as a run in progress and stopped three applies | 13:12 to 13:44 | The notebook says that nothing was read and that this says nothing about the deployment. The block for an unknown run names an open notebook first, with how to end it, and keeps `--adopt-job` for a run an apply lost. Every text that sent a person to run the gate by hand is gone |
+| 28 | A gearbox fault of severity 0.2 raises an alarm | At an ordinary wind it stays under the controller's limits, by design: it is the fault of Phase 3, which the agent notices and the controller does not | 13:31, by reading `simulator/windfarm_sim/turbine.py` afterwards | Nothing in the simulator. The troubleshooting guide says it. The lesson is mine: read the code before advising a command |
+| 29 | A call through the VM agent that gets no result is rare enough to leave to the next apply | It ended an apply after fifty minutes of work, and the next apply went through | 12:02 | `VM_RUN_REPEATABLE` in `infra/vm.sh`, set by the runner for the numbered scripts of `edge/scripts` only. An answer that begins `Enable failed` is an error now: `az` ends with 0 for a command that failed on the VM |
+| 30 | Create Operations Agent takes the definition Microsoft documents, with the empty playbook its article asks for | `400 InvalidInput`, "No rule definitions available in the playbook" | 14:29. The article, read again on 28 November, still says to send an empty object | The step that created the agent is a person's step. The code that built the request is gone |
+| 31 | The agent may be stopped for its change to Phase 5b at any time | Stopped before the apply with Phase 5, it made that apply stop at Phase 3, before the notebook its action needs was imported | 15:29 to 15:40 | The order is in the block, the quick start, the first-deployment guide, the Phase 5b guide and the troubleshooting guide. A stopped agent's block names the two ways on |
+| 32 | An action that names another item means a notebook that was imported again | It was, most likely, the notebook of the same name in another workspace: the portal's picker offers them all. A command through it goes to another edge | 15:46 | `differences` in `tools/operations_agent.py` reads the action's workspace and says so. The by-hand steps say to choose the workspace first |
+| 33 | A person runs the line a plan prints | An approval was added to one, a word of my instructions was typed in three, an older identifier was used in one, two commands were pasted as one. The refusals answered with lists of sets | 11:05, 11:06, 15:31, 15:38, 15:52 | The lines the runner ends with; the refusal in words; words in capitals refused with their meaning; the quick start |
+| 34 | `status` says where a deployment stands | Without options it spoke of Phase 1 | Reading what I had told him to run next, 28 November | The scope of the last plan |
+| 35 | A plan tried out with `--new` changes nothing | It starts a record and makes it the current deployment of the folder | 16:02, `Also in this folder` | Scripts say which deployment they took; the runner's lines carry the settings; `status` says `nothing made yet` with the folder to remove; `app/create-principal.sh` takes the app folder of the deployment whose settings it was given, where it took the current one's; the clean-up takes `--deployment` and `ENV_FILE` together when they agree |
+| 36 | The last question of `infra/04` is quick | It was asked twice, and the second time the Azure CLI waited three times 300 seconds for an answer, with everything deployed | The apply of 11:15 | One question, one minute. The script had no scenario for its end; it has two now |
+| 37 | A `FAIL` in the twin's connection check means something is wrong with the twin | The route the twin was not using had a line that fails after a time without use | 16:04 | The check says so under its lines. The runner's own probe of that route asks again before it blocks |
+| 38 | The state of a turbine says whether a command holds it | The controller's derate comes first in the state. A limit in force beside a derate reads `Derated` | 16:45, and `turbine.py` | The card has a line for it, and one for the reading in which the state turns `Curtailed` |
+| 39 | The line under a turbine's power is read with the figure above it | The figure is the newest reading, the line an average of five minutes, and the line showed only what was missing: 2.87 MW over "1.97 MW · 0.55 MW below" | A picture of the evening | The line shows what was delivered, and ends `5 min averages` |
+| 40 | From the approval to the turbine it is three to four minutes | The job alone took 3 min 28 s | 16:20 to 16:34 | The guides say four to six minutes, and not to approve a second time while waiting |
+| 41 | A proposal approved with the command path off shows somewhere that nothing was sent | Teams says "Action submitted" and the notebook's run `Succeeded`. Only the runner's report says that the path is off | 16:31 | The Phase 5b and 5c guides, the first-deployment guide and the troubleshooting guide say it where a person is at that moment. Nothing in notebook 12: it cannot see the edge's data flow |
+| 42 | The tests of the runner are the tests of what I changed | A test of the agent's tool, in another file, still expected the words of `differences` from before this issue, and had been failing for hours | The whole suite, run late | The test, and one more for another workspace. The whole suite is run after a change to a file that more than one test file reads |
+| 43 | A list of scripts in `status` may include the simulator's status | The runner's guard keeps the simulator's control tool out of the runner's source, whatever the command | The test | The line is not there |
+| 44 | The report after an update asks for the right thing | It asked for the connection check of the repository's new build while the workspace held the one before | Writing the quick start's part about an update | The report compares the build the runner deployed with the repository's |
+| 45 | The runner's document describes this repository | A paragraph still said that a settings file in `config/` is moved into `.deploy/`, which this repository has not done since its first issue; a table was cut in two by an empty line; a row said that a data flow created switched off had not been seen, which it had on 26 November | Reading the document through | Corrected |
+| 46 | A scenario that sets a wait and a limit tests the limit | The scenarios run with stand-ins for `sleep` and `timeout` that return at once and limit nothing. My scenario for the last question of `infra/04` passed with the limit taken out | A planted fault that nothing stopped | The stand-in for `timeout` runs a question to Azure under the real one, and the stand-in for Azure waits with the real `sleep`. The fault was planted again and caught |
+| 47 | A planted fault that makes a test fail is caught | An assertion I had just added failed without the fault as well: the pretend shell did not count a question to the SQL endpoint that could not be put. For one run the fault was counted as caught by a test that could not pass | The whole suite, run after the faults | The pretend shell counts every question. The test passes without the fault and fails with it. The second time in this work that a catch was one in name only: after a test is added for a fault, it is run without the fault first |
+
+### Checked
+
+| What | Result |
+|---|---|
+| The Python tests | 467 pass (449 before), with the workbench of `app/` installed and without it |
+| Of them, the runner's | 175 (158 before) |
+| The scenarios of the scripts | 232 of 232 pass (214 before), under gawk and under mawk |
+| The app | 148 tests (144 before), the type check, the preview built, nine pictures in a headless browser with the script's checks, which now include the delivered power and `5 min averages` |
+| The KQL | Unchanged. Both checks: no diagnostics, as before. Not run again in an Eventhouse |
+| Generators | All seven current |
+| Links | 352 checked, none broken |
+| Planted faults | 91 planted one at a time in what this issue changed: 61 in the runner, 4 in the source of the gate notebook, 3 in the agent's tool, 15 in the scripts, 8 in the twin. 88 made a test or a scenario fail at once. Three passed until a test looked for them: a probe of the Lakehouse route asked again after it could not ask, the time limit on the last question of `infra/04`, and a skipped line of the connection check counted as a failed one (findings 46 and 47 are about the first two). Not reached by a planted fault: the line under a turbine's power in `ui/panels.tsx`, which has no test of its own; the picture script looks for its words in the preview |
+| The archives | The changes archive laid over the third issue gives the full archive, file for file and mode for mode. In such a copy, made in an empty folder, the Python tests and the scenarios were run again |
+
+### Not run
+
+Everything of this issue, on a tenant. For the deployment of 27 November, the update to this issue is the first use of several things: `status` after an update, the plan it names, a new build of the twin deployed by the runner (point 38 under "Unproven on a tenant" in [15-deployment-runner.md](15-deployment-runner.md)), and the lines for demo-ready. The gate of Phase 1 has passed there and does not run again, so the gate's new behaviour will not show in that deployment; neither will the retried scripts for the VM unless a call fails. Points 42 to 44 of that list are what a new deployment can be the first to show.
+
+### Files
+
+48 files against the third issue: 47 changed and 1 new (`docs/00-quick-start.md`). None removed. The repository has 280 files.
+
+| What | Files |
+|---|---|
+| The runner: the gate of Phase 1 and what it asks of each table; what is tried again; the operations agent made in the portal; the lines every plan, apply and status ends with; the scope of status; scripts named with their settings; words in capitals refused. **A plan made with the third issue is void: one new plan for a deployment that stands** | `tools/deployer/cli.py`, `tools/deployer/cloud.py`, `tools/deployer/core.py`, `tools/deployer/deployments.py`, `tools/deployer/ready.py`, `tools/deployer/steps.py`, `tools/deployer/steps_later.py` |
+| The gate notebook and its source: a run's mark in the result file; no list of tables is no verdict | `tools/build-deploy-gate.py`, `fabric/notebooks/90_deployment_gate.ipynb` |
+| The agent's tool: an action on an item of another workspace is named as that | `tools/operations_agent.py` |
+| The scripts: a repeatable command for the VM sent again; one question with a limit at the end of step 4; which deployment a script took; the app folder of the deployment whose settings are given; `--deployment` and `ENV_FILE` together | `infra/vm.sh`, `infra/04-deploy-iot-operations.sh`, `config/load-env.sh`, `app/create-principal.sh`, `infra/99-cleanup.sh` |
+| The twin: the state's line on the card, the power delivered beside the possible power, the note under the connection check | `app/overlay/packages/frontend/src/twin/data/commands.ts`, `app/overlay/packages/frontend/src/twin/data/routes.ts`, `app/overlay/packages/frontend/src/twin/ui/panels.tsx`, `app/screenshots.mjs` |
+| Generated: the build stamp `37e98de7a062` twice, the preview. **The app is deployed again by the apply of the next plan** | `app/overlay/packages/frontend/src/twin/data/build.ts`, `app/overlay/packages/functions/src/build.ts`, `app/preview/windfarm-twin-preview.html` |
+| The generator of the table of steps in the runner's document | `tools/build-runner-docs.py` |
+| Tests and scenarios, and the stand-ins they run against | `simulator/tests/test_deploy_runner.py`, `simulator/tests/deploy_fakes.py`, `simulator/tests/test_phase5b.py`, `app/test/commands.spec.ts`, `app/test/routes.spec.ts`, `tools/script-tests/run.sh`, `tools/script-tests/stubs/az`, `tools/script-tests/stubs/timeout` |
+| Documents | `docs/00-quick-start.md`, `README.md`, `VERSION`, `app/README.md`, `docs/00-architecture.md`, `docs/03-roadmap.md`, `docs/06-lineage.md`, `docs/09-deployment-guide-phase3.md`, `docs/11-deployment-guide-phase4.md`, `docs/13-deployment-guide-phase5b.md`, `docs/14-deployment-guide-phase5c.md`, `docs/15-deployment-runner.md`, `docs/16-first-deployment.md`, `docs/17-phase5-rehearsal.md`, `docs/troubleshooting.md`, `docs/validation-log.md` |
+| A picture, taken again from the preview: the line that names what was delivered | `docs/images/twin-possible-power.jpg` |

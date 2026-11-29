@@ -35,6 +35,22 @@ export interface RouteChooser {
 
 const reason = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
+/**
+ * What a failed line of the route that is not in use means for the page: nothing, and the check says so.
+ * On 27 November 2026 every line of the Eventhouse route passed, the live values were seconds old, and the
+ * one FAIL of the Lakehouse route, an endpoint that lags after a time without use, read as a fault of the twin.
+ */
+export function fallbackNote(route: Route | null, steps: DiagnosticStep[] | null): string | null {
+  const failed = (name: string): boolean => (steps ?? []).some((s) => s.step.startsWith(name) && !s.ok && !s.skipped);
+  if (route === 'eventhouse' && failed('Lakehouse route')) {
+    return 'The twin takes its live values from the Eventhouse now. The Lakehouse route is what it falls back to, and a FAIL in its lines changes nothing on the page while the Eventhouse route answers.';
+  }
+  if (route === 'lakehouse' && failed('Eventhouse route')) {
+    return 'The twin takes its live values from the Lakehouse copy now, minutes old, because the Eventhouse route does not answer: its lines say why. The page tries the Eventhouse again every two minutes.';
+  }
+  return null;
+}
+
 export function chooseRoute(calls: Record<Route, RouteCalls>, clock: () => number = Date.now): RouteChooser {
   let route: Route | null = null;
   let eventhouseSaid: string | null = null;

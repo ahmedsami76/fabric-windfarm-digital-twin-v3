@@ -247,7 +247,7 @@ Block 3 exists because the operations agent reads tables, not functions, so it c
 
 **[Fabric]**
 
-**With the deployment runner.** `tools/deploy.py` with `--allow-preview operations-agent` does parts 1 and 2 below through Fabric's API: it creates the item with the instructions and the KQL database, stopped. You then open the agent and go on from generating the playbook. That way is new on 26 November 2026 and has not run on a tenant; see [The operations agent](15-deployment-runner.md#the-operations-agent). Everything below is the way by hand, which has.
+**With the deployment runner** this step is yours too, all of it. The runner creates no operations agent: the one request Microsoft describes for it was refused by Fabric on 27 November 2026 ("No rule definitions available in the playbook"). With `--allow-preview operations-agent` the runner reads the definition of the agent you made here and says whether it has a playbook and is started; see [The operations agent](15-deployment-runner.md#the-operations-agent). When Phase 5 follows, leave the finished agent as it is, started, until the apply with Phase 5 stops at `p5b.agent`.
 
 1. On the Fabric home page select **…**, **Create**, section **Real-Time Intelligence**, **Operations agent**. Name it `WindFarmGearboxWatch`, choose the workspace, **Create**. If the item is not offered, see the region in step 1 and the tenant setting in step 2.
 2. On **Agent setup**:

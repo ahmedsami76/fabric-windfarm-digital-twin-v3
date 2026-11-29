@@ -311,6 +311,23 @@ class Options:
     limits: dict = field(default_factory=lambda: {"operation": 900, "job": 2700, "poll": 10})
 
 
+# A script of the repository that a line tells the operator to start. Started by hand, a script finds its settings through
+# .deploy/current, which names the deployment a plan last started or named, and that need not be this one: on
+# 27 November 2026 a plan tried out with --new had moved it to a deployment that held nothing. So every such line the
+# runner prints carries this deployment's settings by name, with the path as it is, and leaves nothing to fill in.
+SCRIPT_BY_HAND = re.compile(r"(?<![\w./-])bash (?:infra|app)/[\w.-]+\.sh\b")
+
+
+def by_hand(text: str, settings: str) -> str:
+    """`text` with the deployment's settings file in front of every script it names for the operator."""
+    def put(match) -> str:
+        before = text[:match.start()].split()
+        if before and before[-1].startswith("ENV_FILE="):       # the line already says which settings, as for Azure Cloud Shell
+            return match.group(0)
+        return f"ENV_FILE={settings} {match.group(0)}"
+    return SCRIPT_BY_HAND.sub(put, text) if "bash " in text else text
+
+
 class Context:
     """What a step is handed: the settings, the adapters, the checkpoint, and a way to speak."""
 
@@ -340,7 +357,7 @@ class Context:
             return str(self.env_file)
 
     def say(self, text: str = "") -> None:
-        print(self.redact(text), file=self._out, flush=True)
+        print(self.redact(by_hand(text, self.env_label)), file=self._out, flush=True)
 
     def remember(self, key: str, make: Callable[[], object]):
         """Asks the cloud once per run for the same thing. Cleared after every write."""
@@ -605,9 +622,40 @@ def plan_differences(ctx: Context, approved: str, now: dict, most: int = 8) -> l
     except ValueError:
         return []
     after = _flat(now)
-    rows = [f"{key}: was {before.get(key, 'not there')}, is now {after.get(key, 'not there')}"
+    rows = [in_words(key, before.get(key), after.get(key)) or f"{key}: was {before.get(key, 'not there')}, is now {after.get(key, 'not there')}"
             for key in sorted(set(before) | set(after)) if before.get(key) != after.get(key)]
     return [ctx.redact(row)[:300] for row in rows[:most]] + ([f"and {len(rows) - most} more"] if len(rows) > most else [])
+
+
+OPTION_OF = {"roles": "--approve-role-changes", "capacity": "--approve-capacity-creation", "optin:pip-jobs": "(no --no-pip-jobs)"}
+
+
+def in_words(key: str, before: str | None, after: str | None) -> str:
+    """The two differences a person meets most, said as what to do about them. Empty for any other key.
+
+    On 27 November 2026 an apply was given --approve-role-changes that its plan had been made without, and another was run
+    after the operations agent had been stopped in the portal. Both were told "approvals_and_opt_ins: was [...], is now
+    [...]" and "drift: was [], is now [...]", which is exact and says nothing about the way on."""
+    try:
+        was, now = set(json.loads(before or "[]")), set(json.loads(after or "[]"))
+    except (TypeError, ValueError):
+        return ""
+    option = lambda need: OPTION_OF.get(need) or f"--allow-preview {need.split(':', 1)[1]}"   # noqa: E731
+    if key == "approvals_and_opt_ins":
+        added, dropped = sorted(now - was), sorted(was - now)
+        return "; ".join(
+            ([f"this apply carries {', '.join(option(need) for need in added)}, and the plan was made without it: an approval is "
+              "part of the plan, so make the plan with it"] if added else [])
+            + ([f"the plan was made with {', '.join(option(need) for need in dropped)}, and this apply leaves it out: run the "
+                "apply line as the plan printed it"] if dropped else []))
+    if key == "drift":
+        new, gone = sorted(now - was), sorted(was - now)
+        return "; ".join(
+            ([f"since the plan was made, something changed outside the runner at {', '.join(new)}: the plan, made again, says "
+              "what it finds there now"] if new else [])
+            + ([f"what had changed outside the runner at {', '.join(gone)} when the plan was made is as the runner left it "
+                "again"] if gone else []))
+    return ""
 
 
 WORDS = {"done": "done", "confirmed": "confirmed by you", "unchecked": "NOT CHECKED", "run": "will run",
@@ -635,7 +683,7 @@ def explain_need(need: str) -> str:
     kind, _, name = need.partition(":")
     if kind == "preview":
         return f"a preview feature ({name}). Add --allow-preview {name} to plan and apply, or do the step by hand."
-    return f"an opt-in ({name}). Add --opt-in {name} to plan and apply, or do the step by hand."
+    return f"what --no-pip-jobs switches off ({name}). Make the plan without --no-pip-jobs, or do the step by hand."
 
 
 def print_plan(ctx: Context, lines: list[Line], digest: str = "") -> None:

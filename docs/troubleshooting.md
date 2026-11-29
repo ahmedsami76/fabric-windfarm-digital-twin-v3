@@ -16,6 +16,63 @@ Commands in this document are typed on the workstation unless a line says "on th
 | 6. Typed rows land | Fabric | Validation queries 2 and 3 | 12 turbines |
 | 7. OneLake copy exists | Fabric | Preview a shortcut table in the Lakehouse | Rows, at most about 10 minutes old |
 
+## With the deployment runner
+
+Every stop of `tools/deploy.py` ends with the line to run next; [00-quick-start.md](00-quick-start.md) has the rule. The stops below are the ones the first deployment with this repository met, on 27 November 2026, with what each means.
+
+### `REFUSED  --approve PLAN: PLAN stands for a value in the guides and is not one`
+
+A word in capitals from a guide was typed as it stands: `PLAN`, `SUFFIX`, `REGION`, `ID`, `SECONDS`. The line says what belongs in its place. Nothing was changed. The lines the runner prints itself have the values in them: copy those.
+
+### `REFUSED  You approved plan …; what an apply would do now is plan …`
+
+The apply is not the line a plan printed, or something changed since that plan. `What differs` says which, in words:
+
+| It says | It means | Do |
+|---|---|---|
+| `this apply carries --approve-role-changes, and the plan was made without it` | An approval or an option was added to the apply line. It is part of the plan | The plan line the refusal ends with, which has the option; then the apply line of that plan |
+| `the plan was made with …, and this apply leaves it out` | An option of the plan is missing from the apply line | The apply line as the plan printed it |
+| `since the plan was made, something changed outside the runner at …` | A step that was complete is not any more: an item was deleted, an agent stopped, a build replaced | The plan line the refusal ends with: the plan shows the step as `DRIFT` and says what it finds |
+| `This deployment has no plan …` | The identifier is not one of this deployment's plans: a typing error, or the plan of another deployment | The identifier is in the last lines of the plan |
+
+`usage: … error: unrecognized arguments` with a second `python3 tools/deploy.py` in it: two commands were pasted as one line. Run them one at a time.
+
+### `blocked  p1.gate_lakehouse`
+
+The gate notebook read the Lakehouse's tables through Spark and one of them did not pass. The block names each table and what was found in it.
+
+- **A live table** (`TurbineTelemetry`, `WeatherObservations`, `AssetRegistry`, `EdgeHeartbeats`: the shortcuts to the Eventhouse) without rows or with old ones: the Eventhouse writes a table to OneLake some minutes after its first rows. The runner has waited for that already, three runs, five minutes apart. `TurbineTelemetry | count` in a KQL queryset says whether the Eventhouse itself has rows. If it has, wait ten minutes and run the line the apply ended with. If it has none, nothing arrives from the edge: [No events in the eventstream](#no-events-in-the-eventstream).
+- **A reference table or the history** (`ref_…`, `ops_…`): a notebook the runner ran did not write it. Its **Recent runs** in the workspace say why.
+- **`AlarmEvents` empty** is no failure since version 3.0.4. A site without a fault has no alarm, and the gate only asks that the table can be read. Version 3.0.3 asked for a row and blocked a healthy plant; the way round was a short limit on one turbine, which raises the note `POWER-CURTAILED`. A gearbox fault of severity 0.2 does not help there: at an ordinary wind it stays under the controller's limits on purpose.
+
+**Do not open `90_deployment_gate` and run it by hand** to see more. By hand it is given no list of tables, reads nothing, and says so. The figures of the failed run are in the Lakehouse, `Files/deployment/gate-phase1.json`. Fabric's own reason for a failed run is one general line, `System cancelled the Spark session due to statement execution failures`, and says nothing about the cause.
+
+### `A run of 90_deployment_gate is under way in Fabric that this deployment has no record of`
+
+Somebody else's run, and most likely yours: the notebook was opened in the browser and run there, and its session is still open. Fabric lists such a session as a run in progress for as long as it lasts, and the runner starts no second run beside one it does not know. End it: in the notebook, **Stop session**; or in Fabric, **Monitor**, the row of this notebook with the status `In progress`, **Cancel**. Close the tab. Then the line the apply ended with. `--adopt-job` is not for this: it is for a run that an apply of yours started and lost, and a run by hand was not given the step's values.
+
+The same block can name any notebook the runner runs, for the same reason.
+
+### `blocked  p3.operations_agent_item` or `p3.operations_agent`
+
+The operations agent is yours to make, in the portal; the block prints the steps, and step 9 of [09-deployment-guide-phase3.md](09-deployment-guide-phase3.md) has them with what to check. Version 3.0.3 tried to create the item through Fabric's API with `--allow-preview operations-agent`, and Fabric answered `400 InvalidInput … No rule definitions available in the playbook`; since version 3.0.4 the runner does not try.
+
+### The plan shows `DRIFT` at `p3.operations_agent`, and the apply stops there
+
+The agent was stopped, and the look of Phase 3 reads a stopped agent as a step that is not done. If you stopped it to change it for Phase 5b: put the Phase 5b instructions in first (the content of `fabric/operations-agent/phase5b-agent-setup.txt`, on **Agent setup**), make the plan again, and apply. With those instructions in place the step reads done, the apply goes on, imports notebook 12, and stops at `p5b.agent` with the rest. Or start the agent again and change it later. The order that avoids this is in the Phase 5b guide: the apply first, the agent after.
+
+### `blocked  p5b.agent`: `The action runs an item of another workspace`
+
+The action `Curtail turbine` was added in the portal with a notebook of another workspace: the picker lists the notebooks of every workspace you can open, and each deployment of the demo has a `12_send_edge_command`. A command through that action would go to the other deployment's edge. Delete the action and add it again, choosing this deployment's workspace before the notebook. `The action names item … of this workspace, which is not the notebook … as it is there now` is the other case: the notebook was deleted and imported again, and has a new ID; the cure is the same.
+
+### A script works on another deployment than you meant, or says `Deployment …: the current one of this folder`
+
+A script typed without settings in front goes by the deployment the folder calls current: the one a plan last started or named. With more than one deployment in the folder it says which one it took, and the line to type for another. The lines the runner prints have the settings in front and do not depend on this. To make a terminal one deployment's, run the `export ENV_FILE=…` line that `python3 tools/deploy.py status` prints, once.
+
+`.deploy/current names deployment …, and its settings are gone`: the folder of the current deployment was removed. The message names the deployments that are there and the line for one of them.
+
+A deployment that `status` lists with `nothing made yet` was started by a plan and never applied. Remove its folder under `.deploy/` to forget it, then run `python3 tools/deploy.py status --deployment` with the three characters of the one you work on, which makes that one current again.
+
 ## Any step
 
 ### `Permission denied` when you start a script
@@ -487,7 +544,7 @@ The table "If something fails" at the end of [09-deployment-guide-phase3.md](09-
 
 The table "If something fails" at the end of [11-deployment-guide-phase4.md](11-deployment-guide-phase4.md) covers the creation of the app, the sign-in from WSL, the deployment and the app itself. Before anything else, open the connection check in the app (select the badge at the top right) and read its six lines: each names one thing the app needs from Fabric and says what Fabric answered.
 
-One line of that check can fail without anything being wrong: `Lakehouse route: query … found no telemetry in the last 60 minutes`, while the Eventhouse route passes. The twin reads the Eventhouse, and the SQL endpoint of the Lakehouse follows new data only while something asks it ([SQL analytics endpoint performance considerations](https://learn.microsoft.com/en-us/fabric/data-engineering/sql-analytics-endpoint-performance)). Select **Check again** a few minutes later. Seen on 25 November 2026: failed at 01:30, passed at 01:34 with the newest row 2 minutes old. If it keeps failing, run `.show table TurbineTelemetry operations mirroring-status` in a query window on `WindFarmEH`: it says whether the Eventhouse still writes the copy the Lakehouse reads.
+One line of that check can fail without anything being wrong: `Lakehouse route: query … found no telemetry in the last 60 minutes`, while the Eventhouse route passes. Since build `37e98de7a062` the check says so itself, under its lines: the twin takes its live values from the Eventhouse, and a `FAIL` of the route it only falls back to changes nothing on the page. Seen again on 27 November 2026, in a deployment an hour old. The twin reads the Eventhouse, and the SQL endpoint of the Lakehouse follows new data only while something asks it ([SQL analytics endpoint performance considerations](https://learn.microsoft.com/en-us/fabric/data-engineering/sql-analytics-endpoint-performance)). Select **Check again** a few minutes later. Seen on 25 November 2026: failed at 01:30, passed at 01:34 with the newest row 2 minutes old. If it keeps failing, run `.show table TurbineTelemetry operations mirroring-status` in a query window on `WindFarmEH`: it says whether the Eventhouse still writes the copy the Lakehouse reads.
 
 ## Phase 5
 
@@ -512,5 +569,7 @@ CommandLog(1h) | order by Timestamp desc
 - **The command is there, `ended`, and `EndedBy` says `its time, no reading since`.** The limit's time is over by the clock, and no telemetry has arrived since before that. The edge is stopped or the path is down: `bash infra/vm.sh status`. What the turbine does now is not known in Fabric until readings arrive.
 - **The command was sent twice and is there once.** Intended since simulator 1.3.0: a request that arrives twice under one identifier is applied once. `simctl.sh status` counts the repeats in its last line.
 - **The command is not there, and the telemetry shows it.** The command arrived; the record did not come back. The simulator must be 1.2.0 or later (`simctl.sh status`) and the data flow must forward seven topics (`cat edge/dataflows/rendered/windfarm-to-fabric.json` after `bash infra/06-connect-edge-to-fabric.sh`).
-- **The command is not there, and nothing changed.** It did not reach the edge: the table at the end of the Phase 5a guide, hop by hop.
+- **The command is not there, and nothing changed.** It did not reach the edge: the table at the end of the Phase 5a guide, hop by hop. First of all: is the command path switched on? `bash infra/08-create-command-path.sh --show` ends with the data flow and its `Mode`. A deployment made by the runner has it `Disabled` until you switch it on, and neither Teams nor the run of notebook 12 says so: on 27 November a proposal was approved with the path off, the notebook's job read `Succeeded`, and nothing arrived, then or after the path was switched on.
+- **The limit is there, and the turbine's state reads `Derated`, not `Curtailed`.** Both hold the turbine down: the command, and the turbine's own controller on a critical alarm, whose word comes first in the state. The twin's card says so since build `37e98de7a062`. The state turns `Curtailed` when the alarm has cleared and five minutes have passed, if the limit still holds then.
+- **How long from the approval in Teams to the turbine?** Count on four to six minutes: the job of notebook 12 alone took 3 min 28 s on 27 November, and 105 and 153 seconds before the notebook started on 24 November. Do not approve a second time while you wait.
 - **The query itself fails.** Block 1 of `fabric/kql/07-command-log.kql` has not run in this database.

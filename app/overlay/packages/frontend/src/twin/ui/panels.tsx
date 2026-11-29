@@ -10,6 +10,7 @@ import { type PartKey, componentQuestion, componentStatus, faultCount, faultsFir
 import type { Alarm, CommandEntry, DiagnosticStep, LiveState, TrendPoint, TurbineLive } from '../data/contract';
 import { POSSIBLE_HINT, type TurbinePerformance, dollars } from '../data/performance';
 import type { TwinDataProvider } from '../data/provider';
+import { fallbackNote } from '../data/routes';
 import { ALARM_OIL_TEMP, ALARM_VIBRATION, EARLY_OIL_TEMP, EARLY_VIBRATION, SITE, WATCH_YAW_ERROR } from '../data/site';
 import { STATE_COLOR } from '../scene/turbine';
 import { clock, errorText, stateLabel, unitLabel } from './format';
@@ -93,8 +94,8 @@ function Tile({ label, value, unit, level = 0 }: { label: string; value: string;
 }
 
 /** What holds the turbine below its rated power, and who asked for it. */
-function LimitCard({ view, now, route, activePowerKw }: { view: LimitView; now: number; route: string; activePowerKw: number }) {
-  const { title, lines } = limitText(view, now, clock, route, activePowerKw);
+function LimitCard({ view, now, route, activePowerKw, state }: { view: LimitView; now: number; route: string; activePowerKw: number; state: string }) {
+  const { title, lines } = limitText(view, now, clock, route, activePowerKw, state);
   return (
     <div className={`twin-limit ${view.kind}`} role="status">
       <svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true">
@@ -189,7 +190,9 @@ function ComponentList({ turbine, turbineId, alarms, hotPart, onHotPart, onAsk }
 
 /**
  * Possible power beside the power delivered: what the wind of the last minutes would give by the power curve,
- * how much of it is missing, what that is worth an hour, and why.
+ * how much of it is missing, what that is worth an hour, and why. Both figures are averages of the same
+ * minutes, and the line says so and shows both: the large figure above it is the newest reading, and on
+ * 27 November 2026, minutes after a derate had ended, it stood at 2.87 MW over "Possible 1.97 MW · 0.55 MW below".
  */
 function PossibleLine({ performance, route }: { performance: TurbinePerformance | null; route: string }) {
   if (!performance?.settled) {
@@ -208,8 +211,9 @@ function PossibleLine({ performance, route }: { performance: TurbinePerformance 
       <b>{(p.possibleKw / 1000).toFixed(2)} MW</b>
       <em>
         {missing
-          ? `${(p.gapKw / 1000).toFixed(2)} MW below · ${(p.gapShare * 100).toFixed(1)}% · ${dollars(p.usdPerHour)} an hour${p.causeText ? ` · ${p.causeText}` : ''}`
+          ? `delivered ${(p.actualKw / 1000).toFixed(2)} MW · ${(p.gapKw / 1000).toFixed(2)} MW below · ${(p.gapShare * 100).toFixed(1)}% · ${dollars(p.usdPerHour)} an hour${p.causeText ? ` · ${p.causeText}` : ''}`
           : 'delivered in full'}
+        {' · 5 min averages'}
       </em>
     </p>
   );
@@ -268,7 +272,7 @@ export function TurbinePanel({ turbine, turbineId, performance, alarms, commands
         </div>
       ) : null}
       {t ? <PossibleLine performance={performance} route={route} /> : null}
-      {limit && t ? <LimitCard view={limit} now={now} route={route} activePowerKw={t.activePower} /> : null}
+      {limit && t ? <LimitCard view={limit} now={now} route={route} activePowerKw={t.activePower} state={t.state} /> : null}
       <button type="button" className={exploded ? 'twin-open on' : 'twin-open'} aria-pressed={exploded} onClick={() => onExplode(!exploded)}>
         <svg viewBox="0 0 22 14" width="22" height="14" aria-hidden="true">
           <path d="M1 4.5h4v5H1zM8 2.5h5.5v9H8zM16.5 4h4.5v6h-4.5z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
@@ -422,6 +426,7 @@ export function Diagnostics({ provider, lastError, onClose }: { provider: TwinDa
   }, [provider, attempt]);
 
   const status = provider.routeStatus?.();
+  const note = fallbackNote(status?.route ?? null, steps);
   const report = [
     `Wind farm twin, connection check, ${new Date().toISOString()}`,
     `Data source: ${provider.kind}`,
@@ -429,6 +434,7 @@ export function Diagnostics({ provider, lastError, onClose }: { provider: TwinDa
     ...(status ? [`Live values come from: ${status.route === 'eventhouse' ? 'the Eventhouse (seconds old)' : status.route === 'lakehouse' ? 'the Lakehouse copy (minutes old)' : 'nowhere yet'}`] : []),
     ...(steps ?? []).map((s) => `${s.skipped ? 'SKIP' : s.ok ? 'PASS' : 'FAIL'}  ${s.step}: ${s.detail}`),
     ...(failure ? [`FAIL  The check itself: ${failure}`] : []),
+    ...(note ? [note] : []),
     ...(status?.route === 'lakehouse' && status.eventhouseSaid ? [`The Eventhouse route last said: ${status.eventhouseSaid}`] : []),
     ...(lastError ? [`Last error of the live values: ${lastError}`] : []),
   ].join('\n');

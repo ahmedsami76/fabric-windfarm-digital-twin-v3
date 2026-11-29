@@ -4,19 +4,44 @@
 # has; the settings of the deployment that tools/deploy.py is working on, .deploy/<suffix>/demo.env, where
 # .deploy/current holds the suffix. On the edge VM it is always config/demo.env.
 # A deployment found through .deploy/current has to be one this repository started (the line DEPLOYMENT_REPOSITORY of
-# its settings); a file you name yourself with ENV_FILE is taken as it is.
+# its settings); a file you name yourself with ENV_FILE is taken as it is. When the folder holds more than one
+# deployment, a script that took the current one says so in one line, with the line to type for another.
 # shellcheck shell=bash
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 if [[ -z "${ENV_FILE:-}" ]]; then
   ENV_FILE="$REPO_ROOT/config/demo.env"
   if [[ ! -f "$ENV_FILE" && -f "$REPO_ROOT/.deploy/current" ]]; then
-    ENV_FILE="$REPO_ROOT/.deploy/$(tr -d '[:space:]' < "$REPO_ROOT/.deploy/current")/demo.env"
+    DEPLOYMENT_IN_USE="$(tr -d '[:space:]' < "$REPO_ROOT/.deploy/current")"
+    ENV_FILE="$REPO_ROOT/.deploy/$DEPLOYMENT_IN_USE/demo.env"
+    # The other deployments of this folder. A script started by hand works on the current one, and on 27 November 2026
+    # a plan tried out with --new had started a deployment that held nothing and made it the current one. So the script
+    # says which deployment it took when the folder holds more than one, and what to type for another, with the names
+    # as they are.
+    DEPLOYMENTS_BESIDE=""; DEPLOYMENT_BESIDE=""
+    for DEPLOYMENT_SETTINGS in "$REPO_ROOT"/.deploy/*/demo.env; do
+      [[ -f "$DEPLOYMENT_SETTINGS" ]] || continue
+      DEPLOYMENT_SETTINGS="$(basename "$(dirname "$DEPLOYMENT_SETTINGS")")"
+      [[ "$DEPLOYMENT_SETTINGS" != "$DEPLOYMENT_IN_USE" ]] || continue
+      DEPLOYMENTS_BESIDE+="${DEPLOYMENTS_BESIDE:+, }$DEPLOYMENT_SETTINGS"
+      : "${DEPLOYMENT_BESIDE:=$DEPLOYMENT_SETTINGS}"
+    done
+    unset DEPLOYMENT_SETTINGS
+    if [[ ! -f "$ENV_FILE" && -n "$DEPLOYMENT_BESIDE" ]]; then
+      # The folder of the current deployment was removed, which is how a deployment that made nothing is forgotten.
+      echo "ERROR: .deploy/current names deployment $DEPLOYMENT_IN_USE, and its settings are gone ($ENV_FILE not found). This folder has: $DEPLOYMENTS_BESIDE. For $DEPLOYMENT_BESIDE, put its settings in front of the command: ENV_FILE=.deploy/$DEPLOYMENT_BESIDE/demo.env   Or make it the current one, once: python3 tools/deploy.py status --deployment $DEPLOYMENT_BESIDE   Nothing was changed." >&2
+      exit 1
+    fi
     # A deployment found this way has to be one that this repository started: its settings say so.
     if [[ -f "$ENV_FILE" ]] && ! grep -q '^DEPLOYMENT_REPOSITORY="\{0,1\}fabric-windfarm-digital-twin-v3"\{0,1\}' "$ENV_FILE"; then
       echo "ERROR: $ENV_FILE is the settings file of a deployment that this repository (fabric-windfarm-digital-twin-v3) did not make. Nothing here works on such a deployment: use the repository it was made with, in its own folder. Nothing was changed." >&2
       exit 1
     fi
+    if [[ -f "$ENV_FILE" && -n "$DEPLOYMENT_BESIDE" && -z "${DEPLOYMENT_SAID:-}" ]]; then
+      echo "    Deployment $DEPLOYMENT_IN_USE: the current one of this folder, which also holds $DEPLOYMENTS_BESIDE. For $DEPLOYMENT_BESIDE instead, put its settings in front of the command: ENV_FILE=.deploy/$DEPLOYMENT_BESIDE/demo.env" >&2
+      export DEPLOYMENT_SAID=1      # once for a command, also when one script starts another
+    fi
+    unset DEPLOYMENTS_BESIDE DEPLOYMENT_BESIDE
   fi
 fi
 

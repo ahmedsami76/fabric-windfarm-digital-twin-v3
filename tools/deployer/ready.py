@@ -88,8 +88,17 @@ def agent_words(ctx: Context) -> str:
             f"Teams now ({step} says what is missing).")
 
 
-def report(ctx: Context, steps: list, code: int | None) -> list[str]:
-    """The lines that end an apply and a status. `code` is the apply's exit code, None for status."""
+CHECK_ASK = ("the twin's connection check: open the app and select the badge at the top right. SECONDS is the age of the "
+             "newest reading it shows on that route, as a number")
+
+
+def report(ctx: Context, steps: list, code: int | None, asks: list | None = None) -> list[str]:
+    """The lines that end an apply and a status. `code` is the apply's exit code, None for status.
+
+    `asks` collects what a person can give the next apply to make the deployment demo-ready, as (what it is, the option
+    as it is typed): the caller writes the whole line out with it."""
+    asks = [] if asks is None else asks
+    route = "lakehouse" if ctx.options.lakehouse_only else "eventhouse"
     up_to = ctx.options.up_to
     counted = [step for step in steps if not step.optional and not step.prerequisite]
     left = [step for step in counted if not _complete(ctx, step.id)]
@@ -122,14 +131,23 @@ def report(ctx: Context, steps: list, code: int | None) -> list[str]:
             said.append(f"operations agent: a Teams message seen, confirmed by {agent.get('by')} at {agent.get('at')}")
         elif _complete(ctx, "p3.operations_agent"):
             why.append(agent_words(ctx) + " When you have seen its message in Teams: --confirm p3.agent_message")
+            asks.append(("the operations agent's message, once you have seen it in Teams", "--confirm p3.agent_message"))
     if PHASES.index(up_to) >= PHASES.index("phase4"):
         expected, check = build_stamp(ctx, APP_BUILD), ctx.state.data.get("app_check") or ctx.offered.get("app_check")
         probe = (ctx.state.step("p4.gate_data_route").get("evidence") or {}).get("passed")
         if probe:
             said.append("SQL probe with the operator's token passed (not the app's identity)")
-        if not check:
+        deployed = (ctx.state.step("p4.deploy").get("evidence") or {}).get("deployed_build")
+        if deployed and expected and deployed != expected:
+            # An update of the repository that changed the app. Asking for the connection check of a build that is not
+            # deployed would send a person looking for a number that cannot be right.
+            why.append(f"the twin: the runner deployed build {deployed}, and the repository is now at {expected}: an update "
+                       "changed the app. The next plan shows p4.scaffold and p4.deploy as DRIFT, and its apply deploys the new "
+                       "build. Read the twin's connection check after that")
+        elif not check:
             why.append(f"the twin: the deployed app's own connection check has not been given. Open the app, select the badge, and "
-                       f"pass what it shows with the next apply: --app-check {expected or 'BUILD'},{'lakehouse' if ctx.options.lakehouse_only else 'eventhouse'},SECONDS")
+                       f"pass what it shows with the next apply: --app-check {expected or 'BUILD'},{route},SECONDS")
+            asks.append((CHECK_ASK, f"--app-check {expected or 'BUILD'},{route},SECONDS"))
         elif check["build"] != expected and (ctx.state.step("p4.deploy").get("evidence") or {}).get("deployed_build") == expected:
             # The runner deployed the build the repository holds, and the check names another: nothing to deploy again.
             why.append(f"the twin: its connection check named build {check['build']}, and the runner deployed build {expected}. The "
@@ -137,6 +155,7 @@ def report(ctx: Context, steps: list, code: int | None) -> list[str]:
                        f"select the badge again, and pass what it shows: --app-check {expected},{check['route']},SECONDS. If it still "
                        "names another build after that, the app was deployed from another folder since: deploy it again by hand "
                        "from this deployment's app folder, as docs/11-deployment-guide-phase4.md describes")
+            asks.append((CHECK_ASK + ", after a reload of the page", f"--app-check {expected},{check['route']},SECONDS"))
         elif check["build"] != expected:
             why.append(f"the twin: its connection check named build {check['build']}, and the repository is at {expected}. Deploy "
                        "the app again: plan shows it at p4.deploy, and the apply of that plan does it. Then read the check again")
@@ -146,6 +165,7 @@ def report(ctx: Context, steps: list, code: int | None) -> list[str]:
             why.append(f"the twin: its connection check {when}, and a reading counts for {APP_CHECK_VALID_SECONDS // 3600} hours: it "
                        "shows the connection of that moment, not of this one. Open the app, select the badge, and pass what it "
                        f"shows now: --app-check {expected},{check['route']},SECONDS")
+            asks.append((CHECK_ASK, f"--app-check {expected},{check['route']},SECONDS"))
         elif check["route"] != "eventhouse" and not ctx.options.lakehouse_only:
             # This deployment has the service principal: a twin that passes on the Lakehouse route only has fallen back to it.
             why.append("the twin: its connection check passed on the Lakehouse route, and this deployment is to show the live "

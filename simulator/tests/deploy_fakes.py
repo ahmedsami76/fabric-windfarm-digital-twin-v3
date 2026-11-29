@@ -64,6 +64,7 @@ class World:
         self.writes: list = []              # every change, in order
         self.shell_calls: list = []
         self.env_files: list = []           # the settings file each script was handed
+        self.script_envs: list = []         # every command with what it was handed besides
         self.tokens: list = []
         self.counter = 0
         # switches a test sets
@@ -82,7 +83,6 @@ class World:
         self.rayfin_signed_in = True
         self.registrations: dict = {}        # app registrations in the directory, by name: appId, objectId, secrets
         self.agents: dict = {}               # operations agents by item ID: the document of their definition
-        self.agent_refused = False           # Fabric takes no operations agent from a definition (26 November 2026: not yet tried)
         self.agent_unreadable = False        # Fabric does not give out an agent's definition
         self.no_registrations = False        # a tenant that lets nobody register an application
         self.secrets_in_app: dict = {}       # app folder -> the start of the secret the app's tool was handed
@@ -90,7 +90,12 @@ class World:
         self.made_secrets: list = []         # every secret made, by registration
         self.directory_lag = 0               # after a secret is made: reads of the registration that still show the one before
         self.sql_route = {"rows": 7548, "turbines": 12, "newest_minutes": 2.0}
+        self.sql_route_behind = 0            # how many questions to the SQL endpoint find no rows before it has caught up
         self.gate_file = True
+        # What each of the next runs of the gate notebook finds wrong, run by run. Used up, a run finds nothing wrong on
+        # a site whose telemetry flows. The result file of the last run is kept as the notebook writes it, before it fails.
+        self.gate_findings: list = []
+        self.gate_result: dict | None = None
         self.node = "v22.23.5"
         self.missing_tools: set = set()
         self.extensions = ["azure-iot-ops", "ssh"]
@@ -468,21 +473,9 @@ class FakeFabric:
             w.wrote(f"POST shortcut {body['name']}")
             return 201, {}, {}
         if rest == "operationsAgents" and method == "POST":
-            # Create Operations Agent with a definition: the part and the fields of Microsoft's definition article, nothing else
-            part, = body["definition"]["parts"]
-            assert body["definition"].get("format") == "OperationsAgentV1", body["definition"].get("format")
-            document = json.loads(base64.b64decode(part["payload"]))
-            assert part["path"] == "Configurations.json" and part["payloadType"] == "InlineBase64", part["path"]
-            assert set(document) == {"configuration", "playbook", "shouldRun"} and document["playbook"] == {}, f"not the documented form: {sorted(document)}"
-            assert set(document["configuration"]) == {"instructions", "dataSources", "actions"} and document["configuration"]["actions"] == {}
-            (source,) = document["configuration"]["dataSources"].values()
-            assert source == {"id": w.find(ws, "KQLDatabase", "WindFarmEH")["id"], "type": "KustoDatabase", "workspaceId": ws}, source
-            if w.agent_refused:
-                raise CloudError("The Fabric API answered 400: UnknownError. It said: An error occurred while processing the operation", 400, "UnknownError")
-            w.wrote(f"POST operationsAgents {body['displayName']}")
-            agent = w.add_item(ws, "OperationsAgent", body["displayName"])
-            w.agents[agent["id"]] = document
-            return 201, {}, agent
+            # Create Operations Agent. On 27 November 2026 Fabric refused the documented request, an empty playbook
+            # included, with "No rule definitions available in the playbook". The runner does not send it any more.
+            raise AssertionError("the runner asked Fabric to create an operations agent")
         if rest == "eventstreams" and method == "POST":
             definition = json.loads(base64.b64decode(body["definition"]["parts"][0]["payload"]))
 
@@ -555,9 +548,23 @@ class FakeFabric:
     def _finish(self, ws: str, job: dict) -> None:
         """What a notebook leaves behind when it has run."""
         w, name = self.w, job["notebook"]
-        failed = name in w.failing_notebooks or (name == "90_deployment_gate" and not w.telemetry_flows())
+        failed = name in w.failing_notebooks
+        if name == "90_deployment_gate":
+            # The notebook as the repository has it: it counts, writes its result file, and only then fails. Fabric says of
+            # the failed run what it said on 27 November 2026, which names no table.
+            parameters = job.get("parameters") or {}
+            checks = json.loads((parameters.get("checks") or {}).get("value") or "[]")
+            wrong = w.gate_findings.pop(0) if w.gate_findings else ([] if w.telemetry_flows() else ["TurbineTelemetry: 0 rows, expected at least 1"])
+            w.gate_result = {"checked_at": "2026-11-25T09:02:00Z", "label": (parameters.get("label") or {}).get("value"),
+                             "run": (parameters.get("run") or {}).get("value"), "failures": list(wrong),
+                             "tables": [{"table": check["table"], "rows": 0 if any(f.startswith(check["table"] + ":") for f in wrong) or check.get("min_rows") == 0
+                                         else (8352 if check["table"] == "TurbineTelemetry" else 12),
+                                         "age_minutes": 6.5 if check.get("newest") and not wrong else None} for check in checks]}
+            failed = failed or bool(wrong)
         job.update(status="Failed" if failed else "Completed", startTimeUtc="2026-11-25T09:00:00", endTimeUtc="2026-11-25T09:03:00",
-                   failureReason={"errorCode": "NotebookFailed", "message": f"Deployment gate failed: TurbineTelemetry: 0 rows; token {w.tokens[-1] if w.tokens else ''}"} if failed else None)
+                   failureReason={"errorCode": "System_Cancelled_Session_Statements_Failed",
+                                  "message": "System cancelled the Spark session due to statement execution failures; "
+                                             f"token {w.tokens[-1] if w.tokens else ''}"} if failed else None)
         if failed:
             return
         made = {"06_build_semantic_model": ("SemanticModel", "WindFarm Operations"), "08_build_report": ("Report", "WindFarm Operations Report"),
@@ -631,15 +638,19 @@ class FakeShell:
             # the driver is in the app's folder of the deployment: the probe has to be told where that is
             built = Path(env.get("APP_DIR", "")) / "packages" / "functions" / "src" / "build.ts"
             assert built.exists() and ".deploy" in Path(env["APP_DIR"]).parts, f"the probe was sent to look for the driver in {env.get('APP_DIR')!r}"
+            w.shell_calls.append("node app/probe-lakehouse-route.mjs")      # every question counts, also one that could not be put
             if w.sql_probe_error:
                 return 2, json.dumps({"error": w.sql_probe_error}) + "\n"
-            w.shell_calls.append("node app/probe-lakehouse-route.mjs")
+            if w.sql_route_behind > 0:        # an endpoint nobody has asked in a while: the first questions find nothing
+                w.sql_route_behind -= 1
+                return 0, json.dumps({"rows": 0, "turbines": 0, "newest_minutes": None}) + "\n"
             return 0, self._redact(json.dumps(w.sql_route) + "\n")
         raise AssertionError(f"the fake shell does not capture {argv}")
 
     def run(self, argv, env=None, cwd=None, timeout=0):
         w, command, env = self.w, " ".join(argv), env or {}
         w.shell_calls.append(command)
+        w.script_envs.append((command, dict(env)))
         if w.fail_script and w.fail_script in command:
             w.fail_script = ""
             return 1, self._redact(f"ERROR: something went wrong; the connection was {CONNECTION}")
@@ -746,7 +757,7 @@ class FakeOneLake:
         self.w = world
 
     def read(self, workspace_id, item_id, path):
-        if not self.w.gate_file:
+        if not self.w.gate_file or self.w.gate_result is None:
             return None
-        return json.dumps({"tables": [{"table": "TurbineTelemetry", "rows": 8352, "age_minutes": 6.5},
-                                      {"table": "ref_turbines", "rows": 12, "age_minutes": None}], "failures": []}).encode()
+        assert path == f"Files/deployment/gate-{self.w.gate_result['label']}.json", path
+        return json.dumps(self.w.gate_result).encode()

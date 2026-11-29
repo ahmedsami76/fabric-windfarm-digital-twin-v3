@@ -121,6 +121,33 @@ asked:$(grep -c 'vm run-command invoke' "$STUB_DIR"/calls.log)"
 check "run, Azure gives no result: the command is sent once, and the message says its fate is not known" 1 "asked:1" "Whether it ran on the VM is not known"
 rm -f "$STUB_DIR"/agent_runs "$STUB_DIR"/agent_refuses
 
+# 27 November 2026: the call that runs 05-deploy-simulator.sh through the VM agent got no answer in 300 seconds, and the
+# apply ended there. A command is sent again only when its caller says that it skips what is there (the runner does, for
+# the numbered scripts of edge/scripts); a refusal is never repeated; and a command that fails on the VM is a failure here.
+asked() { OUT="$OUT
+asked:$(grep -c 'vm run-command invoke' "$STUB_DIR"/calls.log)"; }
+reset; echo 1 > "$STUB_DIR"/agent_silent
+run bash "$REPO"/infra/vm.sh run bash ./edge/scripts/05-deploy-simulator.sh; asked
+check "run, no answer, nothing said about the command: sent once, never again" 1 "asked:1" "Whether it ran on the VM is not known" "!try 1 of"
+reset; echo 1 > "$STUB_DIR"/agent_silent
+run env VM_RUN_REPEATABLE=1 VM_RUN_RETRY_PAUSE=0 bash "$REPO"/infra/vm.sh run bash ./edge/scripts/05-deploy-simulator.sh; asked
+check "run, no answer, a command that skips what is there: sent again, and its output is the result" 0 "asked:2" "Read timed out" "try 1 of 4" "Enable succeeded" "05-deploy-simulator.sh" "!Whether it ran"
+reset; echo 1 > "$STUB_DIR"/agent_silent; echo 2 > "$STUB_DIR"/agent_busy
+run env VM_RUN_REPEATABLE=1 VM_RUN_RETRY_PAUSE=0 bash "$REPO"/infra/vm.sh run bash ./edge/scripts/05-deploy-simulator.sh; asked
+check "run, no answer and then a VM still at work on the first run: waited for, then sent again" 0 "asked:4" "execution is in progress" "try 3 of 4" "Enable succeeded"
+reset; echo 9 > "$STUB_DIR"/agent_silent
+run env VM_RUN_REPEATABLE=1 VM_RUN_RETRY_PAUSE=0 bash "$REPO"/infra/vm.sh run bash ./edge/scripts/05-deploy-simulator.sh; asked
+check "run, no answer four times: stops, and says that the command's fate is not known" 1 "asked:4" "try 3 of 4" "!try 4 of 4" "Whether it ran on the VM is not known"
+reset; touch "$STUB_DIR"/agent_refuses
+run env VM_RUN_REPEATABLE=1 VM_RUN_RETRY_PAUSE=0 bash "$REPO"/infra/vm.sh run bash ./edge/scripts/05-deploy-simulator.sh; asked
+check "run, Azure refuses a command that could be repeated: said once, not sent again" 1 "asked:1" "AuthorizationFailed" "!try 1 of"
+reset; touch "$STUB_DIR"/agent_command_fails
+run bash "$REPO"/infra/vm.sh run bash ./edge/scripts/05-deploy-simulator.sh; asked
+check "run, the command fails on the VM: its output is shown and the script ends with an error" 1 "asked:1" "it broke" "ended with an error on the VM"
+reset
+run bash "$REPO"/infra/vm.sh ssh bash ./edge/scripts/simctl.sh curtail WT-07 --percent 50; asked
+check "ssh COMMAND without SSH, a command of a person: sent once even when nothing is wrong" 0 "asked:1" "Enable succeeded"
+
 reset; touch "$STUB_DIR"/port_open
 run bash "$REPO"/infra/vm.sh push-env;                  check "push-env: copies the settings file" 0 "scp .*demo.env azureuser@20.45.58.189:fabric-windfarm-digital-twin/config/demo.env"
 
@@ -142,9 +169,26 @@ check "settings: config/demo.env, where it exists, comes before the current depl
 run env ENV_FILE="$POINTED/.deploy/k3f/demo.env" bash -c 'source "$0"/config/load-env.sh && echo "group:$RESOURCE_GROUP"' "$POINTED"
 check "settings: ENV_FILE comes before both" 0 "group:rg-windfarm-edge-k3f"
 rm "$POINTED/config/demo.env"; echo gone > "$POINTED/.deploy/current"
+run env -u ENV_FILE bash -c 'source "$0"/config/load-env.sh && echo "group:$RESOURCE_GROUP"' "$POINTED"
+check "settings: a current deployment whose folder is gone is an error that names the one that is there, with the line to type" 1 "names deployment gone" ".deploy/gone/demo.env not found" "This folder has: k3f" "ENV_FILE=.deploy/k3f/demo.env" "status --deployment k3f" "Nothing was changed" "!group:" "!SUFFIX"
+mv "$POINTED/.deploy/k3f" "$POINTED/.deploy-aside"
 run env -u ENV_FILE bash -c 'source "$0"/config/load-env.sh' "$POINTED"
-check "settings: a current deployment whose settings are missing is an error that names the file" 1 ".deploy/gone/demo.env not found" "tools/deploy.py plan"
+check "settings: a current deployment whose folder is gone, and no other in the folder: names the file and how a deployment starts" 1 ".deploy/gone/demo.env not found" "tools/deploy.py plan" "!This folder has"
+mv "$POINTED/.deploy-aside" "$POINTED/.deploy/k3f"
 echo k3f > "$POINTED/.deploy/current"; reset
+run env -u ENV_FILE bash -c 'source "$0"/config/load-env.sh && echo "group:$RESOURCE_GROUP"' "$POINTED"
+check "settings: one deployment in the folder: the script says nothing about which it took" 0 "group:rg-windfarm-edge-k3f" "!current one of this folder"
+# 27 November 2026: a plan tried out with --new had started a second deployment, which held nothing, and made it the
+# current one. A script started by hand would have worked on it without a word.
+mkdir -p "$POINTED/.deploy/p4w"; sed -e 's/k3f/p4w/g' "$POINTED/.deploy/k3f/demo.env" > "$POINTED/.deploy/p4w/demo.env"; echo p4w > "$POINTED/.deploy/current"
+run env -u ENV_FILE bash -c 'source "$0"/config/load-env.sh && echo "group:$RESOURCE_GROUP"' "$POINTED"
+check "settings: two deployments in the folder: the script says which it took and the line to type for the other" 0 "Deployment p4w: the current one of this folder, which also holds k3f" "ENV_FILE=.deploy/k3f/demo.env" "group:rg-windfarm-edge-p4w" "!SUFFIX"
+run env -u ENV_FILE bash -c 'source "$0"/config/load-env.sh && bash -c "source \"$0\"/config/load-env.sh && echo inner:\$RESOURCE_GROUP" "$0"' "$POINTED"
+check "settings: two deployments, one script starting another: the second works on the same deployment" 0 "inner:rg-windfarm-edge-p4w"
+OUT="$(grep -c "current one of this folder" <<< "$OUT")"; check "settings: two deployments, one script starting another: said once, not twice" 0 "^1$"
+run env ENV_FILE="$POINTED/.deploy/k3f/demo.env" bash -c 'source "$0"/config/load-env.sh && echo "group:$RESOURCE_GROUP"' "$POINTED"
+check "settings: two deployments and ENV_FILE given: nothing is said, and that file is used" 0 "group:rg-windfarm-edge-k3f" "!current one of this folder"
+rm -rf "$POINTED/.deploy/p4w"; echo k3f > "$POINTED/.deploy/current"; reset
 run env -u ENV_FILE bash "$POINTED"/infra/99-cleanup.sh
 check "clean-up without ENV_FILE and without config/demo.env: reports on the current deployment" 0 "rg-windfarm-edge-k3f" "!rg-by-hand"
 
@@ -158,6 +202,11 @@ run env -u ENV_FILE bash "$POINTED"/infra/99-cleanup.sh --deployment q7m
 check "clean-up --deployment: acts on that deployment's settings" 0 "Acting on: resource group rg-windfarm-edge-q7m" ".deploy/q7m/demo.env" "!current deployment of this folder"
 run env -u ENV_FILE bash "$POINTED"/infra/99-cleanup.sh --deployment zzz --azure
 check "clean-up --deployment, a suffix the folder does not have: stops" 1 "has no deployment zzz" "!group delete"
+# A terminal made a deployment's with "export ENV_FILE=...": --deployment for the same one is taken, for another refused.
+run env ENV_FILE="$POINTED/.deploy/q7m/demo.env" bash "$POINTED"/infra/99-cleanup.sh --deployment q7m
+check "clean-up --deployment and ENV_FILE naming the same deployment: acts on it" 0 "Acting on: resource group rg-windfarm-edge-q7m"
+run env ENV_FILE="$POINTED/.deploy/k3f/demo.env" bash "$POINTED"/infra/99-cleanup.sh --deployment q7m --azure --yes
+check "clean-up --deployment and ENV_FILE naming two deployments: refused, with the way out, and nothing removed" 1 "which deployment is meant" "unset ENV_FILE" "Nothing was removed" "!group delete" "!Acting on"
 
 # A deployment that this repository did not start is not worked on, however a script comes to it. Only a file that a
 # person names with ENV_FILE is taken as it is.
@@ -239,6 +288,24 @@ run bash "$REPO"/infra/vm.sh status;                    check "workstation scrip
 run bash "$REPO"/infra/04-deploy-iot-operations.sh;     check "step 4 on the edge VM: stops" 1 "not on the edge VM" "!iot ops"
 reset
 run bash "$REPO"/edge/scripts/05-deploy-simulator.sh;   check "edge script on the workstation: stops and says how to connect" 1 "runs on the edge VM" "vm.sh ssh"
+
+# ---- step 4, its last question: the extension's name and identity, asked once and with a time limit.
+# 27 November 2026: with everything deployed, the second of two such questions got no answer, and the Azure CLI waited
+# fifteen minutes for it before the script ended.
+reset; echo Connected > "$STUB_DIR"/cluster; touch "$STUB_DIR"/aio_instance
+printf 'azure-iot-operations-x1y2z\n99999999-8888-7777-6666-555555555555\n' > "$STUB_DIR"/extension
+run bash "$REPO"/infra/04-deploy-iot-operations.sh
+OUT="$OUT
+questions:$(grep -c 'KubernetesConfiguration/extensions' "$STUB_DIR"/calls.log)"
+check "step 4, everything in place: deploys nothing, and reads the extension's name and identity with one question" 0 \
+  "Instance aio-windfarm exists: nothing to deploy" "name:      azure-iot-operations-x1y2z" "object ID: 99999999-8888-7777-6666-555555555555" "questions:1" "!iot ops init" "!iot ops create"
+echo 25 > "$STUB_DIR"/extension_hangs; : > "$STUB_DIR"/calls.log; STARTED=$SECONDS
+run env EXTENSION_LOOKUP_SECONDS=2 bash "$REPO"/infra/04-deploy-iot-operations.sh
+OUT="$OUT
+ended-within-15s:$([[ $((SECONDS - STARTED)) -lt 15 ]] && echo yes || echo no) questions:$(grep -c 'KubernetesConfiguration/extensions' "$STUB_DIR"/calls.log)"
+check "step 4, the last question gets no answer: the script ends at its limit, says so, and does not ask again" 0 \
+  "not read here: Azure gave no answer within 2 seconds" "tools/deploy.py reads it itself" "ended-within-15s:yes" "questions:1" "!object ID: 9999"
+rm -f "$STUB_DIR"/extension_hangs
 run bash "$REPO"/edge/scripts/07-sync-reference-data.sh; check "step 7 on the workstation: stops" 1 "runs on the edge VM"
 # The mistake of the second deployment: the name of the custom location in the object ID setting.
 reset
@@ -719,6 +786,18 @@ sed -e 's/^FABRIC_WORKSPACE_NAME=.*/FABRIC_WORKSPACE_NAME="WindFarmDigitalTwin-m
 ours "$SCRATCH/.deploy/m2p/demo.env"
 OUT="$(env -u ENV_FILE PATH="$HERE/stubs-principal:$PATH" bash "$PRINCIPAL" 2>&1)"; RC=$?
 check "create-principal by hand beside a deployment of the runner: it looks for the current deployment's workspace" 1 "does not see a workspace named WindFarmDigitalTwin-m2p" "!ad app create"
+# Two deployments in the folder, and the settings of the one that is not the current one named with ENV_FILE: the
+# secret goes to the app folder of the deployment whose settings are in use, not to the current one's.
+pr_reset; rm -rf "$PRDIR/windfarm-twin"; mkdir -p "$SCRATCH/.deploy/m2p/app/windfarm-twin/rayfin" "$SCRATCH/.deploy/p4w"
+echo "id: windfarm-twin" > "$SCRATCH/.deploy/m2p/app/windfarm-twin/rayfin/rayfin.yml"
+sed -e '/^DEPLOYMENT_SUFFIX=/d' "$ENV_FILE" > "$SCRATCH/.deploy/named.env"; echo 'DEPLOYMENT_SUFFIX="m2p"' >> "$SCRATCH/.deploy/named.env"
+sed -e 's/m2p/p4w/g' "$SCRATCH/.deploy/m2p/demo.env" > "$SCRATCH/.deploy/p4w/demo.env"; echo p4w > "$SCRATCH/.deploy/current"
+OUT="$(env ENV_FILE="$SCRATCH/.deploy/named.env" PATH="$HERE/stubs-principal:$PATH" bash "$PRINCIPAL" 2>&1)"; RC=$?
+OUT="$OUT
+secrets-left:$([[ -e "$SCRATCH/.deploy/m2p/app/windfarm-twin/rayfin/.env.secrets" ]] && echo yes || echo no) other-folder:$([[ -e "$SCRATCH/.deploy/p4w/app" ]] && echo made || echo untouched)"
+check "create-principal, ENV_FILE names a deployment that is not the current one: its own app folder gets the secret" 0 \
+  "ad app create --display-name windfarm-twin-eventhouse-reader-m2p" "npx rayfin secret set --env-file rayfin/.env.secrets" "secrets-left:no" "other-folder:untouched" "!There is no app in"
+rm -rf "$SCRATCH/.deploy/p4w" "$SCRATCH/.deploy/named.env" "$SCRATCH/.deploy/m2p/app"; echo m2p > "$SCRATCH/.deploy/current"
 pr_reset; sed -i -e '/^DEPLOYMENT_REPOSITORY=/d' "$SCRATCH/.deploy/m2p/demo.env"
 OUT="$(env -u ENV_FILE PATH="$HERE/stubs-principal:$PATH" bash "$PRINCIPAL" 2>&1)"; RC=$?; rm -rf "$SCRATCH/.deploy"
 check "create-principal by hand beside a deployment of another repository: stops before it asks Azure anything" 1 "did not make" "!does not see a workspace" "!ad app"
